@@ -131,6 +131,19 @@ final class AppStore: ObservableObject {
         }
     }
 
+    func addLink(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            NotificationService.shared.requestAuthorizationIfNeeded()
+            if !HTTPDownloadManager.shared.add(urlString: trimmed) {
+                errorMessage = L("error.not_magnet")
+            }
+            return
+        }
+        addMagnet(trimmed)
+    }
+
     func addMagnet(_ raw: String) {
         let uri = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard uri.hasPrefix("magnet:") else {

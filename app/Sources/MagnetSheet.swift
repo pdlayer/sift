@@ -55,11 +55,11 @@ struct SpotlightQuickAdd: View {
 
     private var searchBar: some View {
         HStack(spacing: 12) {
-            Image(systemName: "link")
+            Image(systemName: isHTTPLink ? "arrow.down.circle.fill" : "link")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.tint)
 
-            TextField(L("magnet.placeholder"), text: $text)
+            TextField("magnet: или https://…", text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 16))
                 .focused($focused)
@@ -174,10 +174,15 @@ struct SpotlightQuickAdd: View {
         .buttonStyle(SpotlightRowButtonStyle())
     }
 
+    private var isHTTPLink: Bool {
+        let lower = trimmed.lowercased()
+        return lower.hasPrefix("http://") || lower.hasPrefix("https://")
+    }
+
     private func detectClipboardMagnet() {
         if let value = NSPasteboard.general.string(forType: .string)?
             .trimmingCharacters(in: .whitespacesAndNewlines),
-           value.lowercased().hasPrefix("magnet:") {
+           value.lowercased().hasPrefix("magnet:") || value.lowercased().hasPrefix("http://") || value.lowercased().hasPrefix("https://") {
             clipboardMagnet = value
         } else {
             clipboardMagnet = nil
@@ -196,7 +201,7 @@ struct SpotlightQuickAdd: View {
         if let value = NSPasteboard.general.string(forType: .string)?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !value.isEmpty {
-            store.addMagnet(value)
+            store.addLink(value)
             close()
         } else {
             store.errorMessage = L("error.not_magnet")
@@ -206,7 +211,7 @@ struct SpotlightQuickAdd: View {
 
     private func add() {
         guard !trimmed.isEmpty else { return }
-        store.addMagnet(trimmed)
+        store.addLink(trimmed)
         close()
     }
 

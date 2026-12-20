@@ -96,6 +96,7 @@ struct ContentView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: AppSettings
     @ObservedObject private var spaceStore = SpaceStore.shared
+    @ObservedObject private var http = HTTPDownloadManager.shared
     @State private var showSpotlightAdd = false
     @State private var showOpenPanel = false
     @State private var showNewSpace = false
@@ -130,8 +131,35 @@ struct ContentView: View {
         return matched.sorted { sort.precedes($0, $1, ascending: ascending) }
     }
 
+    private func httpMatchesFilter(_ item: HTTPDownloadItem) -> Bool {
+        if let activeSpace {
+            return spaceStore.spaceID(for: item.id) == activeSpace.id
+        }
+        switch filter {
+        case .all: return true
+        case .active: return item.state == .downloading
+        case .completed: return item.finished
+        case .paused: return item.state == .paused
+        }
+    }
+
+    private var filteredHTTP: [HTTPDownloadItem] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return http.items.filter { item in
+            guard httpMatchesFilter(item) else { return false }
+            guard !needle.isEmpty else { return true }
+            return item.fileName.lowercased().contains(needle)
+                || item.urlString.lowercased().contains(needle)
+        }
+    }
+
+    private var hasAnyDownloads: Bool {
+        !store.torrents.isEmpty || !store.pending.isEmpty || !http.items.isEmpty
+    }
+
     private var totalDownloadSpeed: UInt64 {
         store.torrents.reduce(0) { $0 + $1.downloadSpeed }
+            + http.items.reduce(0) { $0 + $1.downloadSpeed }
     }
 
     private var totalUploadSpeed: UInt64 {
@@ -183,9 +211,11 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .siftPauseAll)) { _ in
             store.torrents.filter { !$0.finished && $0.state != .paused }.forEach { store.pause($0) }
+            http.items.filter { $0.state == .downloading }.forEach { http.pause(id: $0.id) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .siftResumeAll)) { _ in
             store.torrents.filter { $0.state == .paused }.forEach { store.resume($0) }
+            http.items.filter { $0.state == .paused || $0.state == .error }.forEach { http.resume(id: $0.id) }
         }
         .sheet(isPresented: $showNewSpace) {
             NewSpaceSheet()
@@ -223,7 +253,7 @@ struct ContentView: View {
     }
 
     private var subtitleText: String {
-        let count = filteredTorrents.count
+        let count = filteredTorrents.count + filteredHTTP.count
         return count > 0 ? "\(count)" : ""
     }
 
@@ -258,7 +288,16 @@ struct ContentView: View {
         List(selection: sidebarSelection) {
             Section {
                 ForEach(TorrentFilter.allCases) { item in
-                    let count = store.torrents.filter { item.matches($0) }.count
+                    let tCount = store.torrents.filter { item.matches($0) }.count
+                    let hCount = http.items.filter { h in
+                        switch item {
+                        case .all: return true
+                        case .active: return h.state == .downloading
+                        case .completed: return h.finished
+                        case .paused: return h.state == .paused
+                        }
+                    }.count
+                    let count = tCount + hCount
                     Label(item.title, systemImage: item.icon)
                         .badge(count > 0 ? count : 0)
                         .tag(SidebarSelection.filter(item))
@@ -268,6 +307,7 @@ struct ContentView: View {
             Section {
                 ForEach(spaceStore.spaces) { space in
                     let count = spaceStore.count(in: space, torrents: store.torrents)
+                        + http.items.filter { spaceStore.spaceID(for: $0.id) == space.id }.count
                     Label {
                         Text(space.name)
                     } icon: {
@@ -385,9 +425,9 @@ struct ContentView: View {
 
     @ViewBuilder
     private var detailContent: some View {
-        if store.torrents.isEmpty && store.pending.isEmpty {
+        if !hasAnyDownloads {
             emptyState
-        } else if filteredTorrents.isEmpty && store.pending.isEmpty {
+        } else if filteredTorrents.isEmpty && filteredHTTP.isEmpty && store.pending.isEmpty {
             if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ContentUnavailableView {
                     Label(L("search.empty.title"), systemImage: "magnifyingglass")
@@ -452,6 +492,14 @@ struct ContentView: View {
                 }
             }
 
+            if !filteredHTTP.isEmpty {
+                ForEach(filteredHTTP) { item in
+                    HTTPDownloadRow(item: item)
+                        .tag(item.id)
+                        .listRowSeparator(.visible)
+                }
+            }
+
             ForEach(filteredTorrents, id: \.infoHash) { torrent in
                 TorrentRow(torrent: torrent) {
                     store.showDetails(torrent)
@@ -462,39 +510,79 @@ struct ContentView: View {
         }
         .listStyle(.inset(alternatesRowBackgrounds: false))
         .onKeyPress(.space) {
-            guard !showSpotlightAdd, let torrent = selectedTorrent else { return .ignored }
-            if torrent.state == .paused {
-                store.resume(torrent)
-            } else {
-                store.pause(torrent)
+            guard !showSpotlightAdd else { return .ignored }
+            if let torrent = selectedTorrent {
+                if torrent.state == .paused {
+                    store.resume(torrent)
+                } else {
+                    store.pause(torrent)
+                }
+                return .handled
             }
-            return .handled
+            if let item = selectedHTTP {
+                if item.finished {
+                    QuickLookPreviewController.shared.preview(url: item.destinationURL)
+                } else if item.state == .downloading {
+                    http.pause(id: item.id)
+                } else {
+                    http.resume(id: item.id)
+                }
+                return .handled
+            }
+            return .ignored
         }
         .onKeyPress(.return) {
-            guard !showSpotlightAdd, let torrent = selectedTorrent else { return .ignored }
-            store.showDetails(torrent)
-            return .handled
+            guard !showSpotlightAdd else { return .ignored }
+            if let torrent = selectedTorrent {
+                store.showDetails(torrent)
+                return .handled
+            }
+            if let item = selectedHTTP {
+                if item.finished {
+                    QuickLookPreviewController.shared.preview(url: item.destinationURL)
+                } else {
+                    http.openInFinder(id: item.id)
+                }
+                return .handled
+            }
+            return .ignored
         }
         .onKeyPress(characters: .init(charactersIn: "\u{7f}\u{08}")) { press in
-            guard !showSpotlightAdd,
-                  press.modifiers.contains(.command),
-                  let torrent = selectedTorrent else { return .ignored }
-            store.remove(torrent, deleteFiles: false)
-            selectedID = nil
-            return .handled
+            guard !showSpotlightAdd, press.modifiers.contains(.command) else { return .ignored }
+            if let torrent = selectedTorrent {
+                store.remove(torrent, deleteFiles: false)
+                selectedID = nil
+                return .handled
+            }
+            if let item = selectedHTTP {
+                http.remove(id: item.id, deleteFile: false)
+                selectedID = nil
+                return .handled
+            }
+            return .ignored
         }
         .onKeyPress(characters: .init(charactersIn: "rR")) { press in
-            guard !showSpotlightAdd,
-                  press.modifiers.contains([.command, .shift]),
-                  let torrent = selectedTorrent else { return .ignored }
-            store.openFolder(torrent)
-            return .handled
+            guard !showSpotlightAdd, press.modifiers.contains([.command, .shift]) else { return .ignored }
+            if let torrent = selectedTorrent {
+                store.openFolder(torrent)
+                return .handled
+            }
+            if let item = selectedHTTP {
+                http.openInFinder(id: item.id)
+                return .handled
+            }
+            return .ignored
         }
     }
 
     private var selectedTorrent: TorrentSnapshot? {
         guard let selectedID else { return nil }
         return filteredTorrents.first { $0.infoHash == selectedID }
+    }
+
+    private var selectedHTTP: HTTPDownloadItem? {
+        guard let selectedID else { return nil }
+        return filteredHTTP.first { $0.id == selectedID }
     }
 
     private var dropOverlay: some View {
@@ -548,7 +636,7 @@ struct ContentView: View {
 
     private func pasteFromClipboard() {
         if let string = NSPasteboard.general.string(forType: .string) {
-            store.addMagnet(string)
+            store.addLink(string)
         } else {
             store.errorMessage = L("error.not_magnet")
         }
@@ -577,8 +665,11 @@ struct ContentView: View {
                         magnet = text
                     }
                     DispatchQueue.main.async {
-                        if let magnet, magnet.hasPrefix("magnet:") {
-                            store.addMagnet(magnet)
+                        if let magnet {
+                            let lower = magnet.lowercased()
+                            if lower.hasPrefix("magnet:") || lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+                                store.addLink(magnet)
+                            }
                         } else if let fileURL, fileURL.pathExtension.lowercased() == "torrent" {
                             store.addTorrentFile(at: fileURL)
                         }
