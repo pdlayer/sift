@@ -1,14 +1,15 @@
 import Foundation
 
+private let byteFormatter: ByteCountFormatter = {
+    let f = ByteCountFormatter()
+    f.countStyle = .binary
+    f.allowedUnits = [.useBytes, .useKB, .useMB, .useGB, .useTB]
+    f.includesUnit = true
+    return f
+}()
+
 func formatBytes(_ bytes: UInt64) -> String {
-    let units = ["B", "KB", "MB", "GB", "TB"]
-    var value = Double(bytes)
-    var index = 0
-    while value >= 1024 && index < units.count - 1 {
-        value /= 1024
-        index += 1
-    }
-    return index == 0 ? "\(Int(value)) \(units[index])" : String(format: "%.1f %@", value, units[index])
+    byteFormatter.string(fromByteCount: Int64(min(bytes, UInt64(Int64.max))))
 }
 
 func formatSpeed(_ bytesPerSecond: UInt64) -> String {
