@@ -353,6 +353,10 @@ struct TorrentDetailsSheet: View {
             }
             Spacer()
             Button(startOnApply ? L("confirm.delete.cancel") : L("details.close")) {
+                if startOnApply {
+                    // Never delete files on disk when cancelling an add flow.
+                    store.remove(torrent, deleteFiles: false)
+                }
                 dismiss()
             }
             .keyboardShortcut(.cancelAction)
