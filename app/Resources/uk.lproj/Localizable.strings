@@ -1,7 +1,7 @@
-"header.add_magnet" = "Додати magnet…";
+"header.add_magnet" = "Add link or magnet…";
 "header.open_file" = "Відкрити .torrent…";
 "empty.title" = "Поки що немає завантажень";
-"empty.subtitle" = "Перетягніть сюди файл .torrent або magnet-посилання чи додайте його кнопками нижче.";
+"empty.subtitle" = "Paste a direct URL, magnet link, or drop a .torrent file here.";
 "empty.paste" = "Вставити з буфера обміну";
 "empty.open" = "Відкрити .torrent…";
 "drop.hint" = "Відпустіть, щоб додати";
@@ -18,8 +18,8 @@
 "status.paused" = "Призупинено";
 "status.completed" = "Завершено";
 "status.initializing" = "Підготовка…";
-"magnet.title" = "Додати magnet-посилання";
-"magnet.placeholder" = "magnet:?xt=urn:btih:…";
+"magnet.title" = "Add download";
+"magnet.placeholder" = "https://… or magnet:?xt=urn:btih:…";
 "magnet.add" = "Додати";
 "magnet.cancel" = "Скасувати";
 "eta.remaining" = "залишилося %@";
@@ -127,12 +127,12 @@
 "notification.done.title" = "Завантаження завершено";
 "notification.done.body" = "%@ повністю завантажено.";
 
-"menu.torrents" = "Torrents";
+"menu.torrents" = "Downloads";
 "menu.pause_all" = "Pause All";
 "menu.resume_all" = "Resume All";
 "filter.empty.active" = "No active downloads";
-"filter.empty.completed" = "No completed torrents";
-"filter.empty.paused" = "No paused torrents";
+"filter.empty.completed" = "No completed downloads";
+"filter.empty.paused" = "No paused downloads";
 "space.section" = "Spaces";
 "space.new.title" = "New Space";
 "space.new.placeholder" = "Games, Movies, Work…";
@@ -142,7 +142,7 @@
 "space.delete" = "Delete Space";
 "space.move_to" = "Move to Space";
 "space.none" = "None";
-"space.empty" = "No torrents in this Space";
+"space.empty" = "No downloads in this Space";
 
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";

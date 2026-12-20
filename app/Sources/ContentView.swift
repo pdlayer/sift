@@ -466,18 +466,20 @@ struct ContentView: View {
         } actions: {
             HStack(spacing: 10) {
                 Button {
-                    pasteFromClipboard()
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                        showSpotlightAdd = true
+                    }
                 } label: {
-                    Label(L("empty.paste"), systemImage: "doc.on.clipboard")
+                    Label(L("magnet.add"), systemImage: "plus")
                 }
-                .glassButton()
+                .glassButton(prominent: true)
 
                 Button {
                     showOpenPanel = true
                 } label: {
                     Label(L("empty.open"), systemImage: "folder")
                 }
-                .glassButton(prominent: true)
+                .glassButton()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

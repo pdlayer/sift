@@ -1,7 +1,7 @@
-"header.add_magnet" = "마그넷 추가…";
+"header.add_magnet" = "Add link or magnet…";
 "header.open_file" = ".torrent 열기…";
 "empty.title" = "아직 다운로드가 없습니다";
-"empty.subtitle" = ".torrent 파일이나 마그넷 링크를 여기에 떨어뜨리거나 아래 버튼으로 추가하세요.";
+"empty.subtitle" = "Paste a direct URL, magnet link, or drop a .torrent file here.";
 "empty.paste" = "클립보드에서 붙여넣기";
 "empty.open" = ".torrent 열기…";
 "drop.hint" = "놓아서 추가";
@@ -18,8 +18,8 @@
 "status.paused" = "일시정지됨";
 "status.completed" = "완료됨";
 "status.initializing" = "준비 중…";
-"magnet.title" = "마그넷 링크 추가";
-"magnet.placeholder" = "magnet:?xt=urn:btih:…";
+"magnet.title" = "Add download";
+"magnet.placeholder" = "https://… or magnet:?xt=urn:btih:…";
 "magnet.add" = "추가";
 "magnet.cancel" = "취소";
 "eta.remaining" = "%@ 남음";
@@ -127,12 +127,12 @@
 "notification.done.title" = "다운로드 완료";
 "notification.done.body" = "%@ 다운로드가 완료되었습니다.";
 
-"menu.torrents" = "Torrents";
+"menu.torrents" = "Downloads";
 "menu.pause_all" = "Pause All";
 "menu.resume_all" = "Resume All";
 "filter.empty.active" = "No active downloads";
-"filter.empty.completed" = "No completed torrents";
-"filter.empty.paused" = "No paused torrents";
+"filter.empty.completed" = "No completed downloads";
+"filter.empty.paused" = "No paused downloads";
 "space.section" = "Spaces";
 "space.new.title" = "New Space";
 "space.new.placeholder" = "Games, Movies, Work…";
@@ -142,7 +142,7 @@
 "space.delete" = "Delete Space";
 "space.move_to" = "Move to Space";
 "space.none" = "None";
-"space.empty" = "No torrents in this Space";
+"space.empty" = "No downloads in this Space";
 
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";

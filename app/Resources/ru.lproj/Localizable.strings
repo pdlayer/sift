@@ -1,7 +1,7 @@
-"header.add_magnet" = "Добавить magnet…";
+"header.add_magnet" = "Добавить ссылку или magnet…";
 "header.open_file" = "Открыть .torrent…";
 "empty.title" = "Пока ничего не скачивается";
-"empty.subtitle" = "Перетащи сюда .torrent или magnet-ссылку, либо добавь через кнопки ниже.";
+"empty.subtitle" = "Вставь прямую ссылку, magnet или перетащи .torrent-файл сюда.";
 "empty.paste" = "Вставить из буфера";
 "empty.open" = "Открыть .torrent…";
 "drop.hint" = "Отпусти, чтобы добавить";
@@ -18,8 +18,8 @@
 "status.paused" = "Пауза";
 "status.completed" = "Завершено";
 "status.initializing" = "Подготовка…";
-"magnet.title" = "Добавить magnet-ссылку";
-"magnet.placeholder" = "magnet:?xt=urn:btih:…";
+"magnet.title" = "Добавить загрузку";
+"magnet.placeholder" = "https://… или magnet:?xt=urn:btih:…";
 "magnet.add" = "Добавить";
 "magnet.cancel" = "Отмена";
 "eta.remaining" = "осталось %@";
@@ -127,12 +127,12 @@
 "notification.done.title" = "Загрузка завершена";
 "notification.done.body" = "%@ полностью скачан.";
 
-"menu.torrents" = "Торренты";
+"menu.torrents" = "Загрузки";
 "menu.pause_all" = "Поставить все на паузу";
 "menu.resume_all" = "Продолжить все";
 "filter.empty.active" = "Нет активных загрузок";
-"filter.empty.completed" = "Нет завершённых торрентов";
-"filter.empty.paused" = "Нет торрентов на паузе";
+"filter.empty.completed" = "Нет завершённых загрузок";
+"filter.empty.paused" = "Нет загрузок на паузе";
 "space.section" = "Пространства";
 "space.new.title" = "Новое пространство";
 "space.new.placeholder" = "Игры, Фильмы, Работа…";
@@ -142,7 +142,7 @@
 "space.delete" = "Удалить пространство";
 "space.move_to" = "Переместить в…";
 "space.none" = "Без пространства";
-"space.empty" = "В этом пространстве пока пусто";
+"space.empty" = "В этом пространстве пока нет загрузок";
 
 "space.edit.title" = "Изменить пространство";
 "space.edit.action" = "Изменить…";

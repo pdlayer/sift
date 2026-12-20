@@ -1,7 +1,7 @@
-"header.add_magnet" = "Aggiungi magnet…";
+"header.add_magnet" = "Add link or magnet…";
 "header.open_file" = "Apri .torrent…";
 "empty.title" = "Ancora nessun download";
-"empty.subtitle" = "Trascina qui un file .torrent o un link magnet, oppure aggiungilo con i pulsanti qui sotto.";
+"empty.subtitle" = "Paste a direct URL, magnet link, or drop a .torrent file here.";
 "empty.paste" = "Incolla dagli appunti";
 "empty.open" = "Apri .torrent…";
 "drop.hint" = "Rilascia per aggiungere";
@@ -18,8 +18,8 @@
 "status.paused" = "In pausa";
 "status.completed" = "Completato";
 "status.initializing" = "Preparazione…";
-"magnet.title" = "Aggiungi link magnet";
-"magnet.placeholder" = "magnet:?xt=urn:btih:…";
+"magnet.title" = "Add download";
+"magnet.placeholder" = "https://… or magnet:?xt=urn:btih:…";
 "magnet.add" = "Aggiungi";
 "magnet.cancel" = "Annulla";
 "eta.remaining" = "mancano %@";
@@ -127,12 +127,12 @@
 "notification.done.title" = "Download completato";
 "notification.done.body" = "%@ è stato scaricato.";
 
-"menu.torrents" = "Torrents";
+"menu.torrents" = "Downloads";
 "menu.pause_all" = "Pause All";
 "menu.resume_all" = "Resume All";
 "filter.empty.active" = "No active downloads";
-"filter.empty.completed" = "No completed torrents";
-"filter.empty.paused" = "No paused torrents";
+"filter.empty.completed" = "No completed downloads";
+"filter.empty.paused" = "No paused downloads";
 "space.section" = "Spaces";
 "space.new.title" = "New Space";
 "space.new.placeholder" = "Games, Movies, Work…";
@@ -142,7 +142,7 @@
 "space.delete" = "Delete Space";
 "space.move_to" = "Move to Space";
 "space.none" = "None";
-"space.empty" = "No torrents in this Space";
+"space.empty" = "No downloads in this Space";
 
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";
