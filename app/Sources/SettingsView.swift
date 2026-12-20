@@ -191,7 +191,7 @@ private struct DiagnosticsTab: View {
                     Section(L("diag.title")) {
                         DiagRow(label: L("diag.version"), value: d.engineVersion)
                         DiagRow(label: L("diag.port"), value: portText(d))
-                        DiagRow(label: L("diag.dht"), value: d.dhtEnabled ? String(format: L("diag.dht_on"), Int(d.dhtNodes)) : L("common.off"))
+                        DiagRow(label: L("diag.dht"), value: d.dhtEnabled ? "\(L("common.on")) · \(LPlural("plural.dht_nodes", Int(d.dhtNodes)))" : L("common.off"))
                         DiagRow(label: L("diag.trackers"), value: d.trackersEnabled ? L("common.on") : L("common.off"))
                         DiagRow(label: L("diag.lsd"), value: d.lsdEnabled ? L("common.on") : L("common.off"))
                         DiagRow(
@@ -316,7 +316,7 @@ private struct DiagnosticsTab: View {
                 hints.append(HealthHint(
                     icon: "checkmark.circle.fill",
                     color: .green,
-                    title: "DHT работает (\(d.dhtNodes) узлов)",
+                    title: "DHT работает (\(LPlural("plural.dht_nodes", Int(d.dhtNodes))))",
                     detail: "Пиров можно находить даже без трекеров."
                 ))
             }
