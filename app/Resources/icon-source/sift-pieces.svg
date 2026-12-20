@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="512" y1="84" x2="512" y2="940" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#353944"/>
+      <stop offset="55%" stop-color="#1E2028"/>
+      <stop offset="100%" stop-color="#111318"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="18%" r="58%">
+      <stop offset="0%" stop-color="#48B8FF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#48B8FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="done" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6DD0FF"/>
+      <stop offset="100%" stop-color="#1E7CFF"/>
+    </linearGradient>
+    <linearGradient id="whiteBlock" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#CED7E6"/>
+    </linearGradient>
+    <clipPath id="squircle">
+      <rect x="84" y="84" width="856" height="856" rx="196" ry="196"/>
+    </clipPath>
+  </defs>
+
+  <rect x="84" y="84" width="856" height="856" rx="196" ry="196" fill="url(#bg)"/>
+  <g clip-path="url(#squircle)">
+    <rect x="84" y="84" width="856" height="856" fill="url(#glow)"/>
+    <rect x="86.5" y="86.5" width="851" height="851" rx="193.5" ry="193.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="5"/>
+
+    <!-- 3x3 grid scaled to 680x680 (172..852), cell 200x200, gap 40, rx 44 -->
+    <rect x="172" y="172" width="200" height="200" rx="44" fill="url(#done)"/>
+    <rect x="412" y="172" width="200" height="200" rx="44" fill="url(#whiteBlock)" fill-opacity="0.95"/>
+    <rect x="652" y="172" width="200" height="200" rx="44" fill="url(#done)" fill-opacity="0.78"/>
+
+    <rect x="172" y="412" width="200" height="200" rx="44" fill="url(#whiteBlock)" fill-opacity="0.90"/>
+    <rect x="412" y="412" width="200" height="200" rx="44" fill="url(#done)"/>
+    <rect x="652" y="412" width="200" height="200" rx="44" fill="#FFFFFF" fill-opacity="0.24"/>
+
+    <rect x="172" y="652" width="200" height="200" rx="44" fill="#FFFFFF" fill-opacity="0.20"/>
+    <rect x="412" y="652" width="200" height="200" rx="44" fill="url(#done)" fill-opacity="0.65"/>
+    <rect x="652" y="652" width="200" height="200" rx="44" fill="url(#whiteBlock)" fill-opacity="0.92"/>
+  </g>
+</svg>

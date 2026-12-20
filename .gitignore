@@ -1,0 +1,6 @@
+target/
+build/
+bindings/
+*.o
+*.dylib
+.DS_Store
