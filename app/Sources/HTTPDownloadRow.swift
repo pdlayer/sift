@@ -54,20 +54,14 @@ struct HTTPDownloadRow: View {
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
-                    if item.isYouTube && !item.finished {
-                        Text("YT")
+                    let plat = item.effectivePlatform
+                    if let badge = plat.badgeTitle, !item.finished {
+                        Text(badge)
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.red)
+                            .foregroundStyle(plat.badgeColor)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(Color.red.opacity(0.14), in: Capsule())
-                    } else if item.isHLS && !item.finished {
-                        Text("HLS")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.purple)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color.purple.opacity(0.14), in: Capsule())
+                            .background(plat.badgeColor.opacity(0.14), in: Capsule())
                     } else if let segs = item.segments, segs.count > 1, !item.finished {
                         Text("\(segs.count)×")
                             .font(.caption2.weight(.semibold))

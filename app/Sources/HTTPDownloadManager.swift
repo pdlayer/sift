@@ -33,8 +33,17 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var segments: [HTTPDownloadSegment]?
     var isHLS: Bool = false
     var isYouTube: Bool = false
+    var platform: MediaPlatform?
     var hlsDoneSegments: Int?
     var hlsTotalSegments: Int?
+
+    var effectivePlatform: MediaPlatform {
+        if let platform { return platform }
+        if isYouTube { return .youtube }
+        if isHLS { return .hls }
+        if let url = sourceURL { return MediaPlatform.detect(from: url) }
+        return .directFile
+    }
 
     var downloadSpeed: UInt64 = 0
     var etaSeconds: UInt64?
@@ -42,7 +51,7 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var finished: Bool { state == .completed }
 
     enum CodingKeys: String, CodingKey {
-        case id, urlString, fileName, destinationPath, progressBytes, totalBytes, state, error, createdAt, segments, isHLS, isYouTube, hlsDoneSegments, hlsTotalSegments
+        case id, urlString, fileName, destinationPath, progressBytes, totalBytes, state, error, createdAt, segments, isHLS, isYouTube, platform, hlsDoneSegments, hlsTotalSegments
     }
 
     var destinationURL: URL {
@@ -113,13 +122,16 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             return false
         }
 
-        let isYouTube = YouTubeExtractor.isYouTubeURL(url)
-        let isHLS = !isYouTube && HLSPlaylistParser.isHLSURL(url)
+        let platform = MediaPlatform.detect(from: url)
+        let isHLS = platform == .hls
+        let isYouTube = platform == .youtube
         let id = "http-\(UUID().uuidString)"
         let rawName = url.lastPathComponent.isEmpty ? "download" : url.lastPathComponent
         let baseName: String
-        if isYouTube {
-            baseName = (YouTubeExtractor.extractVideoID(from: url) ?? "video") + ".mp4"
+        if platform.isVideoPage {
+            let fallback = YouTubeExtractor.extractVideoID(from: url) ?? rawName
+            let stem = (fallback as NSString).deletingPathExtension
+            baseName = (stem.isEmpty ? platform.rawValue : stem) + ".mp4"
         } else if isHLS {
             baseName = ((rawName as NSString).deletingPathExtension.isEmpty ? "video" : (rawName as NSString).deletingPathExtension) + ".ts"
         } else {
@@ -140,12 +152,13 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             createdAt: Date(),
             segments: nil,
             isHLS: isHLS,
-            isYouTube: isYouTube
+            isYouTube: isYouTube,
+            platform: platform
         )
         items.insert(item, at: 0)
         save()
-        if isYouTube {
-            startYouTube(id: id, url: url)
+        if platform.isVideoPage {
+            startMedia(id: id, url: url, platform: platform)
         } else if isHLS {
             startHLS(id: id, url: url)
         } else {
@@ -203,14 +216,15 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         items[idx].error = nil
         lastBytesSample[id] = (items[idx].progressBytes, Date().timeIntervalSinceReferenceDate)
 
-        if items[idx].isYouTube {
+        let plat = items[idx].effectivePlatform
+        if plat.isVideoPage {
             items[idx].progressBytes = 0
-            startYouTube(id: id, url: url)
+            startMedia(id: id, url: url, platform: plat)
             save()
             return
         }
 
-        if items[idx].isHLS {
+        if plat == .hls {
             startHLS(id: id, url: url)
             save()
             return
@@ -279,63 +293,84 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         NSPasteboard.general.setString(item.urlString, forType: .string)
     }
 
-    private func startYouTube(id: String, url: URL) {
+    private func startMedia(id: String, url: URL, platform: MediaPlatform) {
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                let resolved = try await YouTubeExtractor.resolve(url: url, session: self.session)
+                let resolved = try await MediaExtractor.resolve(url: url, platform: platform, session: self.session)
                 guard !Task.isCancelled,
                       let idx = self.items.firstIndex(where: { $0.id == id }) else { return }
 
-                let safeName = self.sanitizeFileName("\(resolved.title).\(resolved.fileExtension)")
-                let dest = self.uniqueDestinationURL(for: safeName)
-                self.items[idx].fileName = dest.lastPathComponent
-                self.items[idx].destinationPath = dest.path
-                if let len = resolved.contentLength, len > 0 {
-                    self.items[idx].totalBytes = len
-                }
-                self.save()
-
-                guard let audioURL = resolved.audioURL else {
+                switch resolved {
+                case let .direct(title, directURL, ext, length, _):
+                    let safeName = self.sanitizeFileName("\(title).\(ext)")
+                    let dest = self.uniqueDestinationURL(for: safeName)
+                    self.items[idx].fileName = dest.lastPathComponent
+                    self.items[idx].destinationPath = dest.path
+                    if let length, length > 0 {
+                        self.items[idx].totalBytes = length
+                    }
+                    self.save()
                     self.hlsTasks.removeValue(forKey: id)
-                    self.probeAndStart(id: id, url: resolved.videoURL)
-                    return
+                    AppLog.info("media", "platform=\(platform.rawValue) direct title=\(title)")
+                    self.probeAndStart(id: id, url: directURL)
+
+                case let .hls(title, playlistURL):
+                    let safeName = self.sanitizeFileName("\(title).ts")
+                    let dest = self.uniqueDestinationURL(for: safeName)
+                    self.items[idx].fileName = dest.lastPathComponent
+                    self.items[idx].destinationPath = dest.path
+                    self.items[idx].isHLS = true
+                    self.save()
+                    self.hlsTasks.removeValue(forKey: id)
+                    AppLog.info("media", "platform=\(platform.rawValue) hls title=\(title)")
+                    self.startHLS(id: id, url: playlistURL)
+
+                case let .adaptivePair(title, videoURL, audioURL, userAgent, length):
+                    let safeName = self.sanitizeFileName("\(title).mp4")
+                    let dest = self.uniqueDestinationURL(for: safeName)
+                    self.items[idx].fileName = dest.lastPathComponent
+                    self.items[idx].destinationPath = dest.path
+                    if let length, length > 0 {
+                        self.items[idx].totalBytes = length
+                    }
+                    self.save()
+
+                    let fm = FileManager.default
+                    let tempDir = self.resumeDir.appendingPathComponent("media-\(id)", isDirectory: true)
+                    try? fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+                    let videoFile = tempDir.appendingPathComponent("video.mp4")
+                    let audioFile = tempDir.appendingPathComponent("audio.m4a")
+
+                    async let vData = self.downloadAdaptiveTrack(id: id, url: videoURL, to: videoFile, userAgent: userAgent)
+                    async let aData = self.downloadAdaptiveTrack(id: id, url: audioURL, to: audioFile, userAgent: userAgent)
+                    let (vBytes, aBytes) = try await (vData, aData)
+                    try Task.checkCancellation()
+
+                    if let i = self.items.firstIndex(where: { $0.id == id }) {
+                        self.items[i].progressBytes = vBytes + aBytes
+                        self.items[i].totalBytes = max(self.items[i].totalBytes, vBytes + aBytes)
+                    }
+
+                    try await Self.remuxMP4(videoURL: videoFile, audioURL: audioFile, outputURL: dest)
+                    try? fm.removeItem(at: tempDir)
+
+                    guard let finalIdx = self.items.firstIndex(where: { $0.id == id }) else { return }
+                    let finalSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? UInt64) ?? (vBytes + aBytes)
+                    self.items[finalIdx].progressBytes = finalSize
+                    self.items[finalIdx].totalBytes = finalSize
+                    self.items[finalIdx].state = .completed
+                    self.items[finalIdx].downloadSpeed = 0
+                    self.items[finalIdx].etaSeconds = nil
+                    self.items[finalIdx].error = nil
+                    self.hlsTasks.removeValue(forKey: id)
+                    self.save()
                 }
-
-                // Download adaptive video + audio tracks concurrently and remux with AVFoundation.
-                let fm = FileManager.default
-                let tempDir = self.resumeDir.appendingPathComponent("yt-\(id)", isDirectory: true)
-                try? fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
-                let videoFile = tempDir.appendingPathComponent("video.mp4")
-                let audioFile = tempDir.appendingPathComponent("audio.m4a")
-
-                async let vData = self.downloadAdaptiveTrack(id: id, url: resolved.videoURL, to: videoFile, userAgent: resolved.userAgent)
-                async let aData = self.downloadAdaptiveTrack(id: id, url: audioURL, to: audioFile, userAgent: resolved.userAgent)
-                let (vBytes, aBytes) = try await (vData, aData)
-                try Task.checkCancellation()
-
-                if let i = self.items.firstIndex(where: { $0.id == id }) {
-                    self.items[i].progressBytes = vBytes + aBytes
-                    self.items[i].totalBytes = max(self.items[i].totalBytes, vBytes + aBytes)
-                }
-
-                try await Self.remuxMP4(videoURL: videoFile, audioURL: audioFile, outputURL: dest)
-                try? fm.removeItem(at: tempDir)
-
-                guard let finalIdx = self.items.firstIndex(where: { $0.id == id }) else { return }
-                let finalSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? UInt64) ?? (vBytes + aBytes)
-                self.items[finalIdx].progressBytes = finalSize
-                self.items[finalIdx].totalBytes = finalSize
-                self.items[finalIdx].state = .completed
-                self.items[finalIdx].downloadSpeed = 0
-                self.items[finalIdx].etaSeconds = nil
-                self.items[finalIdx].error = nil
-                self.hlsTasks.removeValue(forKey: id)
-                self.save()
             } catch is CancellationError {
                 self.hlsTasks.removeValue(forKey: id)
             } catch {
                 self.hlsTasks.removeValue(forKey: id)
+                AppLog.error("media", "platform=\(platform.rawValue) failed: \(error.localizedDescription)")
                 if let idx = self.items.firstIndex(where: { $0.id == id }) {
                     self.items[idx].state = .error
                     self.items[idx].error = error.localizedDescription
