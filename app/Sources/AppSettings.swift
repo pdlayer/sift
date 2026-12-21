@@ -149,8 +149,25 @@ struct AutoProfile: Equatable {
     enum Rule: Equatable {
         case unlimited, lowMemory, wifi, metered
     }
-
     var networkLabel: String { network.label }
+
+    func recommendedHTTPConnections(for fileSize: UInt64) -> Int {
+        guard fileSize >= 4 * 1024 * 1024 else { return 1 }
+        if network.isConstrained || network.isExpensive {
+            return 1
+        }
+        let isWired = network.kind == .wired && ramGB >= 8
+        let mb = fileSize / (1024 * 1024)
+        if isWired {
+            if mb >= 256 { return 8 }
+            if mb >= 32 { return 6 }
+            return 4
+        } else {
+            if mb >= 256 { return 6 }
+            if mb >= 32 { return 4 }
+            return 2
+        }
+    }
 }
 
 @MainActor

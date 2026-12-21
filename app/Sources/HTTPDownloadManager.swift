@@ -61,7 +61,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
     @Published private(set) var items: [HTTPDownloadItem] = []
 
     private let minSegmentedSize: UInt64 = 4 * 1024 * 1024 // 4 MiB
-    private let segmentCount = 4
+    private let maxSegmentCount = 8
 
     private var session: URLSession!
     private var downloadTasks: [String: URLSessionDownloadTask] = [:]
@@ -263,11 +263,16 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                     }
 
                     if acceptsRanges && contentLength >= self.minSegmentedSize {
-                        let segments = self.makeSegments(totalBytes: contentLength, count: self.segmentCount)
-                        self.items[idx].segments = segments
-                        self.save()
-                        self.startSegments(id: id, url: url, segments: segments)
-                        return
+                        let count = AppSettings.shared.useAutoProfile
+                            ? AppSettings.shared.autoProfile.recommendedHTTPConnections(for: contentLength)
+                            : 4
+                        if count > 1 {
+                            let segments = self.makeSegments(totalBytes: contentLength, count: count)
+                            self.items[idx].segments = segments
+                            self.save()
+                            self.startSegments(id: id, url: url, segments: segments)
+                            return
+                        }
                     }
                 }
                 self.startSingleTask(for: id, url: url)
@@ -334,7 +339,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         }
         guard let handle = try? FileHandle(forWritingTo: url) else { return nil }
         if append {
-            try? handle.seekToEnd()
+            _ = try? handle.seekToEnd()
         } else {
             try? handle.truncate(atOffset: 0)
         }
@@ -355,7 +360,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
 
     private func cleanupSegmentFiles(for id: String) {
         let fm = FileManager.default
-        for i in 0..<segmentCount {
+        for i in 0..<maxSegmentCount {
             closeSegmentHandle(id: id, segIndex: i)
             try? fm.removeItem(at: segmentFileURL(for: id, segIndex: i))
         }
