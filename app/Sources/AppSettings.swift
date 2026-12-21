@@ -188,6 +188,7 @@ final class AppSettings: ObservableObject {
     @Published var trackersEnabled: Bool { didSet { defaults.set(trackersEnabled, forKey: "trackersEnabled") } }
     @Published var lsdEnabled: Bool { didSet { defaults.set(lsdEnabled, forKey: "lsdEnabled") } }
     @Published var customDownloadDir: String { didSet { defaults.set(customDownloadDir, forKey: "customDownloadDir") } }
+    @Published var httpConnections: Int { didSet { defaults.set(httpConnections, forKey: "httpConnections") } }
 
     var defaultDownloadDir: URL {
         FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!
@@ -215,6 +216,7 @@ final class AppSettings: ObservableObject {
         trackersEnabled = defaults.object(forKey: "trackersEnabled") as? Bool ?? true
         lsdEnabled = defaults.object(forKey: "lsdEnabled") as? Bool ?? true
         customDownloadDir = defaults.string(forKey: "customDownloadDir") ?? ""
+        httpConnections = defaults.integer(forKey: "httpConnections")
     }
 
     var autoProfile: AutoProfile {
@@ -260,6 +262,27 @@ final class AppSettings: ObservableObject {
             upnpEnabled: allowIncoming,
             rule: net.kind == .wifi ? .wifi : .unlimited
         )
+    }
+
+    func effectiveHTTPConnections(for fileSize: UInt64) -> Int {
+        if useAutoProfile || httpConnections <= 0 {
+            return autoProfile.recommendedHTTPConnections(for: fileSize)
+        }
+        return min(max(httpConnections, 1), 8)
+    }
+
+    var httpConnectionsSummary: String {
+        if !useAutoProfile && httpConnections > 0 {
+            return "\(httpConnections)× (вручную)"
+        }
+        let p = autoProfile
+        if p.network.isConstrained || p.network.isExpensive {
+            return "1× (лимитная сеть)"
+        }
+        if p.network.kind == .wired && p.ramGB >= 8 {
+            return "4–8× (Ethernet)"
+        }
+        return "2–6× (\(p.networkLabel))"
     }
 
     var autoProfileSummary: String {

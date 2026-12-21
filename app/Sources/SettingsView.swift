@@ -75,6 +75,17 @@ private struct GeneralSettingsTab: View {
                 }
 
                 if !settings.useAutoProfile {
+                    Section("HTTP-загрузки") {
+                        Picker("Параллельные потоки", selection: $settings.httpConnections) {
+                            Text("Авто (по профайлеру)").tag(0)
+                            Text("1 поток").tag(1)
+                            Text("2 потока").tag(2)
+                            Text("4 потока").tag(4)
+                            Text("6 потоков").tag(6)
+                            Text("8 потоков").tag(8)
+                        }
+                    }
+
                     Section {
                         LabeledContent(L("settings.speed.download")) {
                             NumberUnitField(value: $settings.downloadLimitKBps, unit: "KB/s")
@@ -203,6 +214,7 @@ private struct DiagnosticsTab: View {
                         )
                         DiagRow(label: L("diag.uptime"), value: formatUptime(d.uptimeSeconds))
                         DiagRow(label: L("diag.torrents"), value: "\(store.torrents.count)")
+                        DiagRow(label: "HTTP-потоки", value: settings.httpConnectionsSummary)
                     }
 
                     Section(L("diag.profile")) {

@@ -30,6 +30,9 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var error: String?
     var createdAt: Date
     var segments: [HTTPDownloadSegment]?
+    var isHLS: Bool = false
+    var hlsDoneSegments: Int?
+    var hlsTotalSegments: Int?
 
     var downloadSpeed: UInt64 = 0
     var etaSeconds: UInt64?
@@ -37,7 +40,7 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var finished: Bool { state == .completed }
 
     enum CodingKeys: String, CodingKey {
-        case id, urlString, fileName, destinationPath, progressBytes, totalBytes, state, error, createdAt, segments
+        case id, urlString, fileName, destinationPath, progressBytes, totalBytes, state, error, createdAt, segments, isHLS, hlsDoneSegments, hlsTotalSegments
     }
 
     var destinationURL: URL {
@@ -69,6 +72,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
     private var segmentTasks: [String: [Int: URLSessionDataTask]] = [:]
     private var segmentTaskLookup: [Int: (id: String, segIndex: Int)] = [:]
     private var segmentHandles: [String: [Int: FileHandle]] = [:]
+    private var hlsTasks: [String: Task<Void, Never>] = [:]
     private var resumeDataMap: [String: Data] = [:]
     private var lastBytesSample: [String: (bytes: UInt64, time: TimeInterval)] = [:]
     private var speedTimer: Timer?
@@ -107,8 +111,13 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             return false
         }
 
+        let isHLS = HLSPlaylistParser.isHLSURL(url)
         let id = "http-\(UUID().uuidString)"
-        let suggested = sanitizeFileName(url.lastPathComponent.isEmpty ? "download" : url.lastPathComponent)
+        let rawName = url.lastPathComponent.isEmpty ? "download" : url.lastPathComponent
+        let baseName = isHLS
+            ? ((rawName as NSString).deletingPathExtension.isEmpty ? "video" : (rawName as NSString).deletingPathExtension) + ".ts"
+            : rawName
+        let suggested = sanitizeFileName(baseName)
         let dest = uniqueDestinationURL(for: suggested)
 
         let item = HTTPDownloadItem(
@@ -121,11 +130,16 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             state: .downloading,
             error: nil,
             createdAt: Date(),
-            segments: nil
+            segments: nil,
+            isHLS: isHLS
         )
         items.insert(item, at: 0)
         save()
-        probeAndStart(id: id, url: url)
+        if isHLS {
+            startHLS(id: id, url: url)
+        } else {
+            probeAndStart(id: id, url: url)
+        }
         return true
     }
 
@@ -136,6 +150,12 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         items[idx].state = .paused
         items[idx].downloadSpeed = 0
         items[idx].etaSeconds = nil
+
+        if let hlsTask = hlsTasks.removeValue(forKey: id) {
+            hlsTask.cancel()
+            save()
+            return
+        }
 
         if let segTasks = segmentTasks.removeValue(forKey: id) {
             for (segIdx, task) in segTasks {
@@ -172,6 +192,12 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         items[idx].error = nil
         lastBytesSample[id] = (items[idx].progressBytes, Date().timeIntervalSinceReferenceDate)
 
+        if items[idx].isHLS {
+            startHLS(id: id, url: url)
+            save()
+            return
+        }
+
         if let segments = items[idx].segments, segments.count > 1 {
             startSegments(id: id, url: url, segments: segments)
             save()
@@ -194,6 +220,9 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
     }
 
     func remove(id: String, deleteFile: Bool) {
+        if let hlsTask = hlsTasks.removeValue(forKey: id) {
+            hlsTask.cancel()
+        }
         if let segTasks = segmentTasks.removeValue(forKey: id) {
             for (segIdx, task) in segTasks {
                 segmentTaskLookup.removeValue(forKey: task.taskIdentifier)
@@ -232,6 +261,140 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         NSPasteboard.general.setString(item.urlString, forType: .string)
     }
 
+    private func startHLS(id: String, url: URL) {
+        let task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let (playlistData, _) = try await self.session.data(from: url)
+                guard !Task.isCancelled,
+                      let playlistText = String(data: playlistData, encoding: .utf8) else { return }
+
+                var mediaURL = url
+                var mediaText = playlistText
+                if playlistText.contains("#EXT-X-STREAM-INF:") {
+                    guard let bestVariant = HLSPlaylistParser.parseMasterBestVariant(text: playlistText, baseURL: url) else {
+                        throw NSError(domain: "SiftHLS", code: 1, userInfo: [NSLocalizedDescriptionKey: "No playable variant found in HLS playlist"])
+                    }
+                    let (varData, _) = try await self.session.data(from: bestVariant)
+                    guard !Task.isCancelled,
+                          let varText = String(data: varData, encoding: .utf8) else { return }
+                    mediaURL = bestVariant
+                    mediaText = varText
+                }
+
+                let media = HLSPlaylistParser.parseMediaPlaylist(text: mediaText, baseURL: mediaURL)
+                guard !media.segmentURLs.isEmpty else {
+                    throw NSError(domain: "SiftHLS", code: 2, userInfo: [NSLocalizedDescriptionKey: "HLS playlist has no media segments"])
+                }
+
+                guard let idx = self.items.firstIndex(where: { $0.id == id }) else { return }
+                let desiredExt = media.isFMP4 ? "mp4" : "ts"
+                let currentURL = self.items[idx].destinationURL
+                if currentURL.pathExtension.lowercased() != desiredExt {
+                    let renamed = currentURL.deletingPathExtension().lastPathComponent + ".\(desiredExt)"
+                    let nextDest = self.uniqueDestinationURL(for: renamed)
+                    self.items[idx].fileName = nextDest.lastPathComponent
+                    self.items[idx].destinationPath = nextDest.path
+                }
+
+                let totalSegments = media.segmentURLs.count + (media.initSegmentURL != nil ? 1 : 0)
+                self.items[idx].hlsTotalSegments = totalSegments
+                self.items[idx].hlsDoneSegments = 0
+                self.save()
+
+                let fm = FileManager.default
+                let tempFolder = self.resumeDir.appendingPathComponent("hls-\(id)", isDirectory: true)
+                try? fm.createDirectory(at: tempFolder, withIntermediateDirectories: true)
+
+                var orderedURLs: [URL] = []
+                if let initURL = media.initSegmentURL {
+                    orderedURLs.append(initURL)
+                }
+                orderedURLs.append(contentsOf: media.segmentURLs)
+
+                let maxConcurrent = max(1, min(6, AppSettings.shared.effectiveHTTPConnections(for: 64 * 1024 * 1024)))
+                var completedCount = 0
+                var totalBytesDownloaded: UInt64 = 0
+                var nextIndex = 0
+
+                try await withThrowingTaskGroup(of: (Int, UInt64).self) { group in
+                    func enqueueNext() {
+                        guard nextIndex < orderedURLs.count else { return }
+                        let i = nextIndex
+                        let segURL = orderedURLs[i]
+                        nextIndex += 1
+                        let outPart = tempFolder.appendingPathComponent(String(format: "%06d.part", i))
+                        group.addTask {
+                            try Task.checkCancellation()
+                            if fm.fileExists(atPath: outPart.path),
+                               let sz = try? fm.attributesOfItem(atPath: outPart.path)[.size] as? UInt64,
+                               sz > 0 {
+                                return (i, sz)
+                            }
+                            let (data, _) = try await self.session.data(from: segURL)
+                            try Task.checkCancellation()
+                            try data.write(to: outPart)
+                            return (i, UInt64(data.count))
+                        }
+                    }
+
+                    for _ in 0..<min(maxConcurrent, orderedURLs.count) {
+                        enqueueNext()
+                    }
+
+                    while let (_, bytes) = try await group.next() {
+                        try Task.checkCancellation()
+                        completedCount += 1
+                        totalBytesDownloaded += bytes
+                        if let i = self.items.firstIndex(where: { $0.id == id }) {
+                            self.items[i].hlsDoneSegments = completedCount
+                            self.items[i].progressBytes = totalBytesDownloaded
+                        }
+                        enqueueNext()
+                    }
+                }
+
+                guard let finalIdx = self.items.firstIndex(where: { $0.id == id }) else { return }
+                let dest = self.items[finalIdx].destinationURL
+                try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if fm.fileExists(atPath: dest.path) {
+                    try? fm.removeItem(at: dest)
+                }
+                fm.createFile(atPath: dest.path, contents: nil)
+                let writer = try FileHandle(forWritingTo: dest)
+                defer { try? writer.close() }
+                for i in 0..<orderedURLs.count {
+                    let part = tempFolder.appendingPathComponent(String(format: "%06d.part", i))
+                    let chunk = try Data(contentsOf: part)
+                    try writer.write(contentsOf: chunk)
+                }
+                try? fm.removeItem(at: tempFolder)
+
+                let finalSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? UInt64) ?? totalBytesDownloaded
+                self.items[finalIdx].progressBytes = finalSize
+                self.items[finalIdx].totalBytes = finalSize
+                self.items[finalIdx].hlsDoneSegments = orderedURLs.count
+                self.items[finalIdx].state = .completed
+                self.items[finalIdx].downloadSpeed = 0
+                self.items[finalIdx].etaSeconds = nil
+                self.items[finalIdx].error = nil
+                self.hlsTasks.removeValue(forKey: id)
+                self.save()
+            } catch is CancellationError {
+                self.hlsTasks.removeValue(forKey: id)
+            } catch {
+                self.hlsTasks.removeValue(forKey: id)
+                if let idx = self.items.firstIndex(where: { $0.id == id }) {
+                    self.items[idx].state = .error
+                    self.items[idx].error = error.localizedDescription
+                    self.items[idx].downloadSpeed = 0
+                    self.save()
+                }
+            }
+        }
+        hlsTasks[id] = task
+    }
+
     private func probeAndStart(id: String, url: URL) {
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
@@ -263,9 +426,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                     }
 
                     if acceptsRanges && contentLength >= self.minSegmentedSize {
-                        let count = AppSettings.shared.useAutoProfile
-                            ? AppSettings.shared.autoProfile.recommendedHTTPConnections(for: contentLength)
-                            : 4
+                        let count = AppSettings.shared.effectiveHTTPConnections(for: contentLength)
                         if count > 1 {
                             let segments = self.makeSegments(totalBytes: contentLength, count: count)
                             self.items[idx].segments = segments

@@ -54,7 +54,14 @@ struct HTTPDownloadRow: View {
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
-                    if let segs = item.segments, segs.count > 1, !item.finished {
+                    if item.isHLS && !item.finished {
+                        Text("HLS")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.purple)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.purple.opacity(0.14), in: Capsule())
+                    } else if let segs = item.segments, segs.count > 1, !item.finished {
                         Text("\(segs.count)×")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
@@ -71,7 +78,13 @@ struct HTTPDownloadRow: View {
                     }
                 }
 
-                if item.totalBytes > 0 {
+                if item.isHLS, let totalSegs = item.hlsTotalSegments, totalSegs > 0 {
+                    let doneSegs = item.hlsDoneSegments ?? 0
+                    ProgressView(value: Double(doneSegs), total: Double(totalSegs))
+                        .progressViewStyle(.linear)
+                        .tint(tint)
+                        .controlSize(.small)
+                } else if item.totalBytes > 0 {
                     ProgressView(value: progress)
                         .progressViewStyle(.linear)
                         .tint(tint)
