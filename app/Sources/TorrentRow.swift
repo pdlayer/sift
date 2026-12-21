@@ -147,6 +147,8 @@ struct TorrentRow: View {
             .animation(.easeOut(duration: 0.12), value: hovering)
         }
         .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) { onDetails() }

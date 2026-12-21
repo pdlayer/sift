@@ -485,24 +485,40 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private enum UnifiedDownloadRow: Identifiable {
+        case pending(PendingAdd)
+        case http(HTTPDownloadItem)
+        case torrent(TorrentSnapshot)
+
+        var id: String {
+            switch self {
+            case .pending(let p): return "pending-\(p.id.uuidString)"
+            case .http(let h): return h.id
+            case .torrent(let t): return t.infoHash
+            }
+        }
+    }
+
+    private var unifiedRows: [UnifiedDownloadRow] {
+        var rows: [UnifiedDownloadRow] = []
+        rows.append(contentsOf: store.pending.map { .pending($0) })
+        rows.append(contentsOf: filteredHTTP.map { .http($0) })
+        rows.append(contentsOf: filteredTorrents.map { .torrent($0) })
+        return rows
+    }
+
     private var torrentList: some View {
-        List(selection: $selectedID) {
-            if !store.pending.isEmpty {
-                ForEach(store.pending) { item in
-                    PendingRow(item: item)
-                        .listRowSeparator(.visible)
-                }
-            }
-
-            if !filteredHTTP.isEmpty {
-                ForEach(filteredHTTP) { item in
-                    HTTPDownloadRow(item: item)
-                        .tag(item.id)
-                        .listRowSeparator(.visible)
-                }
-            }
-
-            ForEach(filteredTorrents, id: \.infoHash) { torrent in
+        List(unifiedRows, selection: $selectedID) { row in
+            switch row {
+            case .pending(let item):
+                PendingRow(item: item)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .listRowSeparator(.visible)
+            case .http(let item):
+                HTTPDownloadRow(item: item)
+                    .tag(item.id)
+                    .listRowSeparator(.visible)
+            case .torrent(let torrent):
                 TorrentRow(torrent: torrent) {
                     store.showDetails(torrent)
                 }
