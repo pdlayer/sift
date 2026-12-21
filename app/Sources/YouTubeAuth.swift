@@ -8,7 +8,16 @@ final class YouTubeAuthManager: ObservableObject {
     @Published private(set) var isSignedIn = false
     @Published private(set) var cookieHeader: String?
 
+    private let cookieFileURL: URL = {
+        let fm = FileManager.default
+        let dir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("Sift", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("yt-cookies.txt")
+    }()
+
     private init() {
+        loadSavedCookies()
         Task { await refreshCookies() }
     }
 
@@ -21,13 +30,15 @@ final class YouTubeAuthManager: ObservableObject {
             return d.contains("youtube.com") || d.contains("google.com")
         }
         let hasAuth = ytCookies.contains { $0.name == "SAPISID" || $0.name == "LOGIN_INFO" || $0.name == "__Secure-3PAPISID" }
-        isSignedIn = hasAuth
         if hasAuth {
-            cookieHeader = ytCookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
-        } else {
-            cookieHeader = nil
+            let header = ytCookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+            isSignedIn = true
+            cookieHeader = header
+            saveCookies(header)
+            return true
         }
-        return hasAuth
+        // Keep persisted header if WebKit store hasn't loaded or was reset after rebuild.
+        return isSignedIn
     }
 
     func signOut() async {
@@ -38,8 +49,29 @@ final class YouTubeAuthManager: ObservableObject {
             return name.contains("youtube") || name.contains("google")
         }
         await dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: ytRecords)
+        try? FileManager.default.removeItem(at: cookieFileURL)
         isSignedIn = false
         cookieHeader = nil
+    }
+
+    private func loadSavedCookies() {
+        guard let text = try? String(contentsOf: cookieFileURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else {
+            return
+        }
+        cookieHeader = text
+        isSignedIn = true
+    }
+
+    private func saveCookies(_ header: String) {
+        guard let data = header.data(using: .utf8) else { return }
+        let fm = FileManager.default
+        fm.createFile(
+            atPath: cookieFileURL.path,
+            contents: data,
+            attributes: [.posixPermissions: 0o600]
+        )
     }
 }
 
@@ -53,7 +85,7 @@ struct YouTubeLoginSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Вход в YouTube")
                         .font(.headline)
-                    Text("Cookies хранятся локально в системном WebKit и используются только для запросов к YouTube.")
+                    Text("Cookies хранятся локально (права 0600) и используются только для запросов к YouTube.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
