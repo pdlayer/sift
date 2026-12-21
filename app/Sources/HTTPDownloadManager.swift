@@ -308,8 +308,8 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                 let videoFile = tempDir.appendingPathComponent("video.mp4")
                 let audioFile = tempDir.appendingPathComponent("audio.m4a")
 
-                async let vData = self.downloadAdaptiveTrack(url: resolved.videoURL, to: videoFile, userAgent: resolved.userAgent)
-                async let aData = self.downloadAdaptiveTrack(url: audioURL, to: audioFile, userAgent: resolved.userAgent)
+                async let vData = self.downloadAdaptiveTrack(id: id, url: resolved.videoURL, to: videoFile, userAgent: resolved.userAgent)
+                async let aData = self.downloadAdaptiveTrack(id: id, url: audioURL, to: audioFile, userAgent: resolved.userAgent)
                 let (vBytes, aBytes) = try await (vData, aData)
                 try Task.checkCancellation()
 
@@ -346,7 +346,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         hlsTasks[id] = task
     }
 
-    private func downloadAdaptiveTrack(url: URL, to dest: URL, userAgent: String) async throws -> UInt64 {
+    private func downloadAdaptiveTrack(id: String, url: URL, to dest: URL, userAgent: String) async throws -> UInt64 {
         let fm = FileManager.default
         if fm.fileExists(atPath: dest.path) {
             try? fm.removeItem(at: dest)
@@ -355,7 +355,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         let handle = try FileHandle(forWritingTo: dest)
         defer { try? handle.close() }
 
-        let chunkSize: UInt64 = 4 * 1024 * 1024
+        let chunkSize: UInt64 = 256 * 1024 // 256 KiB avoids YouTube's >256KB Range cap on some streams
         var offset: UInt64 = 0
         var totalSize: UInt64?
 
@@ -373,11 +373,19 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             }
             guard http.statusCode == 206 || http.statusCode == 200 else {
                 AppLog.error("yt", "track HTTP \(http.statusCode) offset=\(offset) host=\(url.host ?? "?")")
-                throw NSError(domain: "SiftYT", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
+                let message = http.statusCode == 403
+                    ? "YouTube ограничил поток на \(formatBytes(offset)) (HTTP 403 — требуется PO-токен)."
+                    : "HTTP \(http.statusCode)"
+                throw NSError(domain: "SiftYT", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: message])
             }
 
             try handle.write(contentsOf: data)
-            offset += UInt64(data.count)
+            let chunkBytes = UInt64(data.count)
+            offset += chunkBytes
+
+            if let idx = items.firstIndex(where: { $0.id == id }) {
+                items[idx].progressBytes += chunkBytes
+            }
 
             if http.statusCode == 200 {
                 return offset
