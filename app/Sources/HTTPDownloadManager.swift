@@ -203,7 +203,8 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         items[idx].error = nil
         lastBytesSample[id] = (items[idx].progressBytes, Date().timeIntervalSinceReferenceDate)
 
-        if items[idx].isYouTube && items[idx].segments == nil && items[idx].progressBytes == 0 {
+        if items[idx].isYouTube {
+            items[idx].progressBytes = 0
             startYouTube(id: id, url: url)
             save()
             return
