@@ -1,3 +1,4 @@
+import Security
 import SwiftUI
 import WebKit
 
@@ -8,16 +9,17 @@ final class YouTubeAuthManager: ObservableObject {
     @Published private(set) var isSignedIn = false
     @Published private(set) var cookieHeader: String?
 
-    private let cookieFileURL: URL = {
-        let fm = FileManager.default
-        let dir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("Sift", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("yt-cookies.txt")
+    private let keychainService = "com.pdlayer.sift.youtube"
+    private let keychainAccount = "cookies"
+
+    private let legacyCookieFileURL: URL = {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("Sift/yt-cookies.txt")
     }()
 
     private init() {
-        loadSavedCookies()
+        migrateLegacyFileIfNeeded()
+        loadFromKeychain()
         Task { await refreshCookies() }
     }
 
@@ -34,10 +36,9 @@ final class YouTubeAuthManager: ObservableObject {
             let header = ytCookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
             isSignedIn = true
             cookieHeader = header
-            saveCookies(header)
+            saveToKeychain(header)
             return true
         }
-        // Keep persisted header if WebKit store hasn't loaded or was reset after rebuild.
         return isSignedIn
     }
 
@@ -49,14 +50,36 @@ final class YouTubeAuthManager: ObservableObject {
             return name.contains("youtube") || name.contains("google")
         }
         await dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: ytRecords)
-        try? FileManager.default.removeItem(at: cookieFileURL)
+        deleteFromKeychain()
+        try? FileManager.default.removeItem(at: legacyCookieFileURL)
         isSignedIn = false
         cookieHeader = nil
     }
 
-    private func loadSavedCookies() {
-        guard let text = try? String(contentsOf: cookieFileURL, encoding: .utf8)
+    private func migrateLegacyFileIfNeeded() {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: legacyCookieFileURL.path) else { return }
+        if let text = try? String(contentsOf: legacyCookieFileURL, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines),
+           !text.isEmpty {
+            saveToKeychain(text)
+        }
+        try? fm.removeItem(at: legacyCookieFileURL)
+    }
+
+    private func loadFromKeychain() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess,
+              let data = result as? Data,
+              let text = String(data: data, encoding: .utf8),
               !text.isEmpty else {
             return
         }
@@ -64,14 +87,26 @@ final class YouTubeAuthManager: ObservableObject {
         isSignedIn = true
     }
 
-    private func saveCookies(_ header: String) {
+    private func saveToKeychain(_ header: String) {
         guard let data = header.data(using: .utf8) else { return }
-        let fm = FileManager.default
-        fm.createFile(
-            atPath: cookieFileURL.path,
-            contents: data,
-            attributes: [.posixPermissions: 0o600]
-        )
+        deleteFromKeychain()
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecValueData as String: data,
+        ]
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    private func deleteFromKeychain() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 }
 
@@ -85,7 +120,7 @@ struct YouTubeLoginSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Вход в YouTube")
                         .font(.headline)
-                    Text("Cookies хранятся локально (права 0600) и используются только для запросов к YouTube.")
+                    Text("Cookies шифруются и хранятся в связке ключей macOS (Keychain).")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
