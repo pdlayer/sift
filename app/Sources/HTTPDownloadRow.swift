@@ -54,6 +54,14 @@ struct HTTPDownloadRow: View {
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
+                    if let segs = item.segments, segs.count > 1, !item.finished {
+                        Text("\(segs.count)×")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                    }
                     Spacer(minLength: 8)
                     if item.totalBytes > 0 {
                         Text("\(Int((progress * 100).rounded()))%")

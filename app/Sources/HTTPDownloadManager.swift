@@ -9,6 +9,16 @@ enum HTTPDownloadState: String, Codable {
     case error
 }
 
+struct HTTPDownloadSegment: Codable, Equatable {
+    let index: Int
+    let start: UInt64
+    let end: UInt64
+    var downloaded: UInt64
+
+    var length: UInt64 { end >= start ? (end - start + 1) : 0 }
+    var isComplete: Bool { downloaded >= length }
+}
+
 struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     let id: String
     let urlString: String
@@ -19,6 +29,7 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var state: HTTPDownloadState
     var error: String?
     var createdAt: Date
+    var segments: [HTTPDownloadSegment]?
 
     var downloadSpeed: UInt64 = 0
     var etaSeconds: UInt64?
@@ -26,7 +37,7 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var finished: Bool { state == .completed }
 
     enum CodingKeys: String, CodingKey {
-        case id, urlString, fileName, destinationPath, progressBytes, totalBytes, state, error, createdAt
+        case id, urlString, fileName, destinationPath, progressBytes, totalBytes, state, error, createdAt, segments
     }
 
     var destinationURL: URL {
@@ -36,6 +47,11 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var sourceURL: URL? {
         URL(string: urlString)
     }
+
+    var isSegmented: Bool {
+        guard let segments else { return false }
+        return segments.count > 1
+    }
 }
 
 @MainActor
@@ -44,9 +60,15 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
 
     @Published private(set) var items: [HTTPDownloadItem] = []
 
+    private let minSegmentedSize: UInt64 = 4 * 1024 * 1024 // 4 MiB
+    private let segmentCount = 4
+
     private var session: URLSession!
-    private var tasks: [String: URLSessionDownloadTask] = [:]
-    private var taskToID: [Int: String] = [:]
+    private var downloadTasks: [String: URLSessionDownloadTask] = [:]
+    private var downloadTaskToID: [Int: String] = [:]
+    private var segmentTasks: [String: [Int: URLSessionDataTask]] = [:]
+    private var segmentTaskLookup: [Int: (id: String, segIndex: Int)] = [:]
+    private var segmentHandles: [String: [Int: FileHandle]] = [:]
     private var resumeDataMap: [String: Data] = [:]
     private var lastBytesSample: [String: (bytes: UInt64, time: TimeInterval)] = [:]
     private var speedTimer: Timer?
@@ -68,6 +90,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         let config = URLSessionConfiguration.default
         config.waitsForConnectivity = true
         config.timeoutIntervalForRequest = 30
+        config.httpMaximumConnectionsPerHost = 8
         session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
 
         load()
@@ -97,11 +120,12 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             totalBytes: 0,
             state: .downloading,
             error: nil,
-            createdAt: Date()
+            createdAt: Date(),
+            segments: nil
         )
         items.insert(item, at: 0)
-        startTask(for: id, url: url)
         save()
+        probeAndStart(id: id, url: url)
         return true
     }
 
@@ -113,8 +137,18 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         items[idx].downloadSpeed = 0
         items[idx].etaSeconds = nil
 
-        if let task = tasks.removeValue(forKey: id) {
-            taskToID.removeValue(forKey: task.taskIdentifier)
+        if let segTasks = segmentTasks.removeValue(forKey: id) {
+            for (segIdx, task) in segTasks {
+                segmentTaskLookup.removeValue(forKey: task.taskIdentifier)
+                task.cancel()
+                closeSegmentHandle(id: id, segIndex: segIdx)
+            }
+            save()
+            return
+        }
+
+        if let task = downloadTasks.removeValue(forKey: id) {
+            downloadTaskToID.removeValue(forKey: task.taskIdentifier)
             task.cancel { [weak self] data in
                 Task { @MainActor in
                     guard let self else { return }
@@ -138,6 +172,12 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         items[idx].error = nil
         lastBytesSample[id] = (items[idx].progressBytes, Date().timeIntervalSinceReferenceDate)
 
+        if let segments = items[idx].segments, segments.count > 1 {
+            startSegments(id: id, url: url, segments: segments)
+            save()
+            return
+        }
+
         let resumeData = resumeDataMap[id] ?? (try? Data(contentsOf: resumeFileURL(for: id)))
         let task: URLSessionDownloadTask
         if let resumeData {
@@ -147,19 +187,27 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         } else {
             task = session.downloadTask(with: url)
         }
-        tasks[id] = task
-        taskToID[task.taskIdentifier] = id
+        downloadTasks[id] = task
+        downloadTaskToID[task.taskIdentifier] = id
         task.resume()
         save()
     }
 
     func remove(id: String, deleteFile: Bool) {
-        if let task = tasks.removeValue(forKey: id) {
-            taskToID.removeValue(forKey: task.taskIdentifier)
+        if let segTasks = segmentTasks.removeValue(forKey: id) {
+            for (segIdx, task) in segTasks {
+                segmentTaskLookup.removeValue(forKey: task.taskIdentifier)
+                task.cancel()
+                closeSegmentHandle(id: id, segIndex: segIdx)
+            }
+        }
+        if let task = downloadTasks.removeValue(forKey: id) {
+            downloadTaskToID.removeValue(forKey: task.taskIdentifier)
             task.cancel()
         }
         resumeDataMap.removeValue(forKey: id)
         try? FileManager.default.removeItem(at: resumeFileURL(for: id))
+        cleanupSegmentFiles(for: id)
         lastBytesSample.removeValue(forKey: id)
 
         if let item = items.first(where: { $0.id == id }), deleteFile {
@@ -184,12 +232,176 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         NSPasteboard.general.setString(item.urlString, forType: .string)
     }
 
-    private func startTask(for id: String, url: URL) {
+    private func probeAndStart(id: String, url: URL) {
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 10
+
+        Task {
+            do {
+                let (_, response) = try await session.data(for: request)
+                guard let idx = self.items.firstIndex(where: { $0.id == id }),
+                      self.items[idx].state == .downloading else { return }
+
+                if let http = response as? HTTPURLResponse {
+                    if let suggested = http.suggestedFilename, !suggested.isEmpty {
+                        let safe = self.sanitizeFileName(suggested)
+                        if safe != self.items[idx].fileName {
+                            let dest = self.uniqueDestinationURL(for: safe)
+                            self.items[idx].fileName = dest.lastPathComponent
+                            self.items[idx].destinationPath = dest.path
+                        }
+                    }
+
+                    let acceptsRanges = (http.value(forHTTPHeaderField: "Accept-Ranges") ?? "")
+                        .lowercased()
+                        .contains("bytes")
+                    let contentLength = http.expectedContentLength > 0 ? UInt64(http.expectedContentLength) : 0
+
+                    if contentLength > 0 {
+                        self.items[idx].totalBytes = contentLength
+                    }
+
+                    if acceptsRanges && contentLength >= self.minSegmentedSize {
+                        let segments = self.makeSegments(totalBytes: contentLength, count: self.segmentCount)
+                        self.items[idx].segments = segments
+                        self.save()
+                        self.startSegments(id: id, url: url, segments: segments)
+                        return
+                    }
+                }
+                self.startSingleTask(for: id, url: url)
+            } catch {
+                guard let idx = self.items.firstIndex(where: { $0.id == id }),
+                      self.items[idx].state == .downloading else { return }
+                self.startSingleTask(for: id, url: url)
+            }
+        }
+    }
+
+    private func makeSegments(totalBytes: UInt64, count: Int) -> [HTTPDownloadSegment] {
+        let chunk = totalBytes / UInt64(count)
+        var result: [HTTPDownloadSegment] = []
+        for i in 0..<count {
+            let start = UInt64(i) * chunk
+            let end = (i == count - 1) ? (totalBytes - 1) : (start + chunk - 1)
+            result.append(HTTPDownloadSegment(index: i, start: start, end: end, downloaded: 0))
+        }
+        return result
+    }
+
+    private func startSegments(id: String, url: URL, segments: [HTTPDownloadSegment]) {
+        var active: [Int: URLSessionDataTask] = [:]
+        for seg in segments where !seg.isComplete {
+            let rangeStart = seg.start + seg.downloaded
+            let rangeEnd = seg.end
+            var req = URLRequest(url: url)
+            req.setValue("bytes=\(rangeStart)-\(rangeEnd)", forHTTPHeaderField: "Range")
+            req.timeoutInterval = 30
+
+            let task = session.dataTask(with: req)
+            active[seg.index] = task
+            segmentTaskLookup[task.taskIdentifier] = (id, seg.index)
+            task.resume()
+        }
+        segmentTasks[id] = active
+        lastBytesSample[id] = (
+            segments.reduce(0) { $0 + $1.downloaded },
+            Date().timeIntervalSinceReferenceDate
+        )
+    }
+
+    private func startSingleTask(for id: String, url: URL) {
         let task = session.downloadTask(with: url)
-        tasks[id] = task
-        taskToID[task.taskIdentifier] = id
+        downloadTasks[id] = task
+        downloadTaskToID[task.taskIdentifier] = id
         lastBytesSample[id] = (0, Date().timeIntervalSinceReferenceDate)
         task.resume()
+    }
+
+    private func segmentFileURL(for id: String, segIndex: Int) -> URL {
+        resumeDir.appendingPathComponent("\(id).part\(segIndex)")
+    }
+
+    private func handleForSegment(id: String, segIndex: Int, append: Bool) -> FileHandle? {
+        if let existing = segmentHandles[id]?[segIndex] {
+            return existing
+        }
+        let url = segmentFileURL(for: id, segIndex: segIndex)
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: url.path) {
+            fm.createFile(atPath: url.path, contents: nil)
+        }
+        guard let handle = try? FileHandle(forWritingTo: url) else { return nil }
+        if append {
+            try? handle.seekToEnd()
+        } else {
+            try? handle.truncate(atOffset: 0)
+        }
+        var map = segmentHandles[id] ?? [:]
+        map[segIndex] = handle
+        segmentHandles[id] = map
+        return handle
+    }
+
+    private func closeSegmentHandle(id: String, segIndex: Int) {
+        if let handle = segmentHandles[id]?.removeValue(forKey: segIndex) {
+            try? handle.close()
+        }
+        if segmentHandles[id]?.isEmpty == true {
+            segmentHandles.removeValue(forKey: id)
+        }
+    }
+
+    private func cleanupSegmentFiles(for id: String) {
+        let fm = FileManager.default
+        for i in 0..<segmentCount {
+            closeSegmentHandle(id: id, segIndex: i)
+            try? fm.removeItem(at: segmentFileURL(for: id, segIndex: i))
+        }
+    }
+
+    private func finalizeSegmentedDownload(id: String) {
+        guard let idx = items.firstIndex(where: { $0.id == id }),
+              let segments = items[idx].segments else { return }
+
+        let dest = items[idx].destinationURL
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if fm.fileExists(atPath: dest.path) {
+            try? fm.removeItem(at: dest)
+        }
+        fm.createFile(atPath: dest.path, contents: nil)
+
+        do {
+            let out = try FileHandle(forWritingTo: dest)
+            defer { try? out.close() }
+            for seg in segments.sorted(by: { $0.index < $1.index }) {
+                closeSegmentHandle(id: id, segIndex: seg.index)
+                let partURL = segmentFileURL(for: id, segIndex: seg.index)
+                let reader = try FileHandle(forReadingFrom: partURL)
+                defer { try? reader.close() }
+                while true {
+                    let chunk = try reader.read(upToCount: 1024 * 1024) ?? Data()
+                    if chunk.isEmpty { break }
+                    try out.write(contentsOf: chunk)
+                }
+            }
+            cleanupSegmentFiles(for: id)
+            let finalSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? UInt64) ?? items[idx].progressBytes
+            items[idx].progressBytes = finalSize
+            items[idx].totalBytes = max(items[idx].totalBytes, finalSize)
+            items[idx].state = .completed
+            items[idx].downloadSpeed = 0
+            items[idx].etaSeconds = nil
+            items[idx].error = nil
+            save()
+        } catch {
+            items[idx].state = .error
+            items[idx].error = error.localizedDescription
+            items[idx].downloadSpeed = 0
+            save()
+        }
     }
 
     private func updateSpeeds() {
@@ -267,7 +479,30 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
     }
 }
 
-extension HTTPDownloadManager: URLSessionDownloadDelegate {
+extension HTTPDownloadManager: URLSessionDownloadDelegate, URLSessionDataDelegate {
+    // MARK: Segmented Data Tasks
+
+    nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let taskID = dataTask.taskIdentifier
+        Task { @MainActor in
+            guard let info = self.segmentTaskLookup[taskID],
+                  let idx = self.items.firstIndex(where: { $0.id == info.id }),
+                  var segments = self.items[idx].segments,
+                  info.segIndex < segments.count else { return }
+
+            let append = segments[info.segIndex].downloaded > 0
+            guard let handle = self.handleForSegment(id: info.id, segIndex: info.segIndex, append: append) else {
+                return
+            }
+            try? handle.write(contentsOf: data)
+            segments[info.segIndex].downloaded += UInt64(data.count)
+            self.items[idx].segments = segments
+            self.items[idx].progressBytes = segments.reduce(0) { $0 + $1.downloaded }
+        }
+    }
+
+    // MARK: Single-Stream Download Tasks
+
     nonisolated func urlSession(
         _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
@@ -278,7 +513,7 @@ extension HTTPDownloadManager: URLSessionDownloadDelegate {
         let taskID = downloadTask.taskIdentifier
         let suggested = downloadTask.response?.suggestedFilename
         Task { @MainActor in
-            guard let id = self.taskToID[taskID],
+            guard let id = self.downloadTaskToID[taskID],
                   let idx = self.items.firstIndex(where: { $0.id == id }) else { return }
             self.items[idx].progressBytes = UInt64(max(0, totalBytesWritten))
             if totalBytesExpectedToWrite > 0 {
@@ -305,11 +540,11 @@ extension HTTPDownloadManager: URLSessionDownloadDelegate {
         try? FileManager.default.moveItem(at: location, to: tempCopy)
 
         Task { @MainActor in
-            guard let id = self.taskToID.removeValue(forKey: taskID) else {
+            guard let id = self.downloadTaskToID.removeValue(forKey: taskID) else {
                 try? FileManager.default.removeItem(at: tempCopy)
                 return
             }
-            self.tasks.removeValue(forKey: id)
+            self.downloadTasks.removeValue(forKey: id)
             guard let idx = self.items.firstIndex(where: { $0.id == id }) else {
                 try? FileManager.default.removeItem(at: tempCopy)
                 return
@@ -346,14 +581,39 @@ extension HTTPDownloadManager: URLSessionDownloadDelegate {
         task: URLSessionTask,
         didCompleteWithError error: Error?
     ) {
-        guard let error else { return }
-        let nsError = error as NSError
-        if nsError.code == NSURLErrorCancelled { return }
         let taskID = task.taskIdentifier
-
         Task { @MainActor in
-            guard let id = self.taskToID.removeValue(forKey: taskID) else { return }
-            self.tasks.removeValue(forKey: id)
+            // Handle segmented data task completion
+            if let info = self.segmentTaskLookup.removeValue(forKey: taskID) {
+                self.closeSegmentHandle(id: info.id, segIndex: info.segIndex)
+                self.segmentTasks[info.id]?.removeValue(forKey: info.segIndex)
+                if let error {
+                    let nsError = error as NSError
+                    if nsError.code == NSURLErrorCancelled { return }
+                    if let idx = self.items.firstIndex(where: { $0.id == info.id }) {
+                        self.items[idx].state = .error
+                        self.items[idx].error = error.localizedDescription
+                        self.items[idx].downloadSpeed = 0
+                        self.save()
+                    }
+                    return
+                }
+                if let idx = self.items.firstIndex(where: { $0.id == info.id }),
+                   let segments = self.items[idx].segments,
+                   segments.allSatisfy(\.isComplete) {
+                    self.finalizeSegmentedDownload(id: info.id)
+                } else {
+                    self.save()
+                }
+                return
+            }
+
+            // Handle single-stream download task error
+            guard let error else { return }
+            let nsError = error as NSError
+            if nsError.code == NSURLErrorCancelled { return }
+            guard let id = self.downloadTaskToID.removeValue(forKey: taskID) else { return }
+            self.downloadTasks.removeValue(forKey: id)
             guard let idx = self.items.firstIndex(where: { $0.id == id }) else { return }
             if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
                 self.resumeDataMap[id] = data
