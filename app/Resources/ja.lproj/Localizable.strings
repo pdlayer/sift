@@ -10,7 +10,7 @@
 "action.show_in_finder" = "Finder に表示";
 "action.copy_magnet" = "マグネットリンクをコピー";
 "action.remove" = "リストから削除";
-"action.delete" = "トレントとファイルを削除…";
+"action.delete" = "Delete download and files…";
 "confirm.delete.title" = "ダウンロードしたファイルを削除しますか？";
 "confirm.delete.message" = "「%@」内のファイルは完全に削除されます。";
 "confirm.delete.confirm" = "削除";
@@ -44,7 +44,7 @@
 "details.apply" = "適用";
 "details.close" = "閉じる";
 "details.load_failed" = "トレントの詳細を読み込めませんでした。";
-"menu.no_torrents" = "トレントはありません";
+"menu.no_torrents" = "No downloads";
 "menu.speeds" = "↓ %@   ↑ %@";
 "menu.more" = "他 %d 件…";
 "menu.open" = "Sift を開く";
@@ -147,3 +147,7 @@
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";
 "space.edit.save" = "Save";
+"action.delete_file" = "Delete file…";
+"action.copy_url" = "Copy URL";
+"confirm.delete_file.title" = "Delete file?";
+"confirm.delete_file.message" = "“%@” will be permanently removed.";

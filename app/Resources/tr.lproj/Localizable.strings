@@ -10,7 +10,7 @@
 "action.show_in_finder" = "Finder’da göster";
 "action.copy_magnet" = "Magnet bağlantısını kopyala";
 "action.remove" = "Listeden kaldır";
-"action.delete" = "Torrenti ve dosyaları sil…";
+"action.delete" = "Delete download and files…";
 "confirm.delete.title" = "İndirilen dosyalar silinsin mi?";
 "confirm.delete.message" = "“%@” içindeki dosyalar kalıcı olarak silinecek.";
 "confirm.delete.confirm" = "Sil";
@@ -44,7 +44,7 @@
 "details.apply" = "Uygula";
 "details.close" = "Kapat";
 "details.load_failed" = "Torrent ayrıntıları yüklenemedi.";
-"menu.no_torrents" = "Torrent yok";
+"menu.no_torrents" = "No downloads";
 "menu.speeds" = "↓ %@   ↑ %@";
 "menu.more" = "ve %d tane daha…";
 "menu.open" = "Sift’i aç";
@@ -147,3 +147,7 @@
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";
 "space.edit.save" = "Save";
+"action.delete_file" = "Delete file…";
+"action.copy_url" = "Copy URL";
+"confirm.delete_file.title" = "Delete file?";
+"confirm.delete_file.message" = "“%@” will be permanently removed.";

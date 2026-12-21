@@ -10,7 +10,7 @@
 "action.show_in_finder" = "Toon in Finder";
 "action.copy_magnet" = "Magnet-link kopiëren";
 "action.remove" = "Uit lijst verwijderen";
-"action.delete" = "Torrent en bestanden verwijderen…";
+"action.delete" = "Delete download and files…";
 "confirm.delete.title" = "Gedownloade bestanden verwijderen?";
 "confirm.delete.message" = "Bestanden in “%@” worden definitief verwijderd.";
 "confirm.delete.confirm" = "Verwijderen";
@@ -44,7 +44,7 @@
 "details.apply" = "Toepassen";
 "details.close" = "Sluiten";
 "details.load_failed" = "Kan torrentgegevens niet laden.";
-"menu.no_torrents" = "Geen torrents";
+"menu.no_torrents" = "No downloads";
 "menu.speeds" = "↓ %@   ↑ %@";
 "menu.more" = "en nog %d…";
 "menu.open" = "Sift openen";
@@ -147,3 +147,7 @@
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";
 "space.edit.save" = "Save";
+"action.delete_file" = "Delete file…";
+"action.copy_url" = "Copy URL";
+"confirm.delete_file.title" = "Delete file?";
+"confirm.delete_file.message" = "“%@” will be permanently removed.";

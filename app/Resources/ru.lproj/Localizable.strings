@@ -10,7 +10,7 @@
 "action.show_in_finder" = "Показать в Finder";
 "action.copy_magnet" = "Копировать magnet";
 "action.remove" = "Убрать из списка";
-"action.delete" = "Удалить торрент и файлы…";
+"action.delete" = "Удалить загрузку и файлы…";
 "confirm.delete.title" = "Удалить скачанные файлы?";
 "confirm.delete.message" = "Файлы в «%@» будут удалены навсегда.";
 "confirm.delete.confirm" = "Удалить";
@@ -44,7 +44,7 @@
 "details.apply" = "Применить";
 "details.close" = "Закрыть";
 "details.load_failed" = "Не удалось загрузить данные торрента.";
-"menu.no_torrents" = "Нет торрентов";
+"menu.no_torrents" = "Нет загрузок";
 "menu.speeds" = "↓ %@   ↑ %@";
 "menu.more" = "и ещё %d…";
 "menu.open" = "Открыть Sift";
@@ -147,3 +147,7 @@
 "space.edit.title" = "Изменить пространство";
 "space.edit.action" = "Изменить…";
 "space.edit.save" = "Сохранить";
+"action.delete_file" = "Удалить файл…";
+"action.copy_url" = "Копировать URL";
+"confirm.delete_file.title" = "Удалить файл?";
+"confirm.delete_file.message" = "Файл «%@» будет удалён навсегда.";

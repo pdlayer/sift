@@ -10,7 +10,7 @@
 "action.show_in_finder" = "Показати у Finder";
 "action.copy_magnet" = "Копіювати magnet-посилання";
 "action.remove" = "Прибрати зі списку";
-"action.delete" = "Видалити торрент і файли…";
+"action.delete" = "Delete download and files…";
 "confirm.delete.title" = "Видалити завантажені файли?";
 "confirm.delete.message" = "Файли в «%@» буде видалено назавжди.";
 "confirm.delete.confirm" = "Видалити";
@@ -44,7 +44,7 @@
 "details.apply" = "Застосувати";
 "details.close" = "Закрити";
 "details.load_failed" = "Не вдалося завантажити дані торрента.";
-"menu.no_torrents" = "Немає торрентів";
+"menu.no_torrents" = "No downloads";
 "menu.speeds" = "↓ %@   ↑ %@";
 "menu.more" = "і ще %d…";
 "menu.open" = "Відкрити Sift";
@@ -147,3 +147,7 @@
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";
 "space.edit.save" = "Save";
+"action.delete_file" = "Delete file…";
+"action.copy_url" = "Copy URL";
+"confirm.delete_file.title" = "Delete file?";
+"confirm.delete_file.message" = "“%@” will be permanently removed.";

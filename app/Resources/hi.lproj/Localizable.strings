@@ -10,7 +10,7 @@
 "action.show_in_finder" = "Finder में दिखाएँ";
 "action.copy_magnet" = "मैग्नेट लिंक कॉपी करें";
 "action.remove" = "सूची से हटाएँ";
-"action.delete" = "टोरेंट और फ़ाइलें हटाएँ…";
+"action.delete" = "Delete download and files…";
 "confirm.delete.title" = "डाउनलोड की गई फ़ाइलें हटाएँ?";
 "confirm.delete.message" = "“%@” की फ़ाइलें स्थायी रूप से हटा दी जाएँगी।";
 "confirm.delete.confirm" = "हटाएँ";
@@ -44,7 +44,7 @@
 "details.apply" = "लागू करें";
 "details.close" = "बंद करें";
 "details.load_failed" = "टोरेंट विवरण लोड नहीं हो सका।";
-"menu.no_torrents" = "कोई टोरेंट नहीं";
+"menu.no_torrents" = "No downloads";
 "menu.speeds" = "↓ %@   ↑ %@";
 "menu.more" = "और %d…";
 "menu.open" = "Sift खोलें";
@@ -147,3 +147,7 @@
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";
 "space.edit.save" = "Save";
+"action.delete_file" = "Delete file…";
+"action.copy_url" = "Copy URL";
+"confirm.delete_file.title" = "Delete file?";
+"confirm.delete_file.message" = "“%@” will be permanently removed.";

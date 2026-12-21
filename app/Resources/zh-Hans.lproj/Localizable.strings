@@ -10,7 +10,7 @@
 "action.show_in_finder" = "在访达中显示";
 "action.copy_magnet" = "复制磁力链接";
 "action.remove" = "从列表中移除";
-"action.delete" = "删除种子和文件…";
+"action.delete" = "Delete download and files…";
 "confirm.delete.title" = "删除已下载的文件？";
 "confirm.delete.message" = "“%@”中的文件将被永久删除。";
 "confirm.delete.confirm" = "删除";
@@ -44,7 +44,7 @@
 "details.apply" = "应用";
 "details.close" = "关闭";
 "details.load_failed" = "无法加载种子详情。";
-"menu.no_torrents" = "没有种子";
+"menu.no_torrents" = "No downloads";
 "menu.speeds" = "↓ %@   ↑ %@";
 "menu.more" = "还有 %d 个…";
 "menu.open" = "打开 Sift";
@@ -147,3 +147,7 @@
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";
 "space.edit.save" = "Save";
+"action.delete_file" = "Delete file…";
+"action.copy_url" = "Copy URL";
+"confirm.delete_file.title" = "Delete file?";
+"confirm.delete_file.message" = "“%@” will be permanently removed.";

@@ -4,6 +4,7 @@ struct ResolvedYouTubeStream {
     let title: String
     let videoURL: URL
     let audioURL: URL?
+    let userAgent: String
     let fileExtension: String
     let contentLength: UInt64?
 }
@@ -160,6 +161,7 @@ enum YouTubeExtractor {
                     title: resolvedTitle,
                     videoURL: best.url,
                     audioURL: nil,
+                    userAgent: client.userAgent,
                     fileExtension: "mp4",
                     contentLength: best.length
                 )
@@ -229,6 +231,7 @@ enum YouTubeExtractor {
             title: resolvedTitle,
             videoURL: bestVideo.url,
             audioURL: bestAudio?.url,
+            userAgent: client.userAgent,
             fileExtension: "mp4",
             contentLength: totalLen
         )

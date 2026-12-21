@@ -215,7 +215,7 @@ struct HTTPDownloadRow: View {
         }
         .contextMenu { menuItems }
         .confirmationDialog(
-            L("confirm.delete.title"),
+            L("confirm.delete_file.title"),
             isPresented: $confirmDelete,
             titleVisibility: .visible
         ) {
@@ -224,7 +224,7 @@ struct HTTPDownloadRow: View {
             }
             Button(L("confirm.delete.cancel"), role: .cancel) {}
         } message: {
-            Text(String(format: L("confirm.delete.message"), item.destinationPath))
+            Text(String(format: L("confirm.delete_file.message"), item.fileName))
         }
     }
 
@@ -242,7 +242,7 @@ struct HTTPDownloadRow: View {
             }
         }
         Button(L("action.show_in_finder")) { http.openInFinder(id: item.id) }
-        Button("Копировать URL") { http.copyURL(id: item.id) }
+        Button(L("action.copy_url")) { http.copyURL(id: item.id) }
         if !spaceStore.spaces.isEmpty {
             Menu(L("space.move_to")) {
                 Button {
@@ -270,6 +270,6 @@ struct HTTPDownloadRow: View {
         }
         Divider()
         Button(L("action.remove")) { http.remove(id: item.id, deleteFile: false) }
-        Button(L("action.delete"), role: .destructive) { confirmDelete = true }
+        Button(L("action.delete_file"), role: .destructive) { confirmDelete = true }
     }
 }

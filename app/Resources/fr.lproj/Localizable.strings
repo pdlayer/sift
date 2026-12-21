@@ -10,7 +10,7 @@
 "action.show_in_finder" = "Afficher dans le Finder";
 "action.copy_magnet" = "Copier le lien magnet";
 "action.remove" = "Retirer de la liste";
-"action.delete" = "Supprimer le torrent et les fichiers…";
+"action.delete" = "Delete download and files…";
 "confirm.delete.title" = "Supprimer les fichiers téléchargés ?";
 "confirm.delete.message" = "Les fichiers dans « %@ » seront supprimés définitivement.";
 "confirm.delete.confirm" = "Supprimer";
@@ -44,7 +44,7 @@
 "details.apply" = "Appliquer";
 "details.close" = "Fermer";
 "details.load_failed" = "Impossible de charger les détails du torrent.";
-"menu.no_torrents" = "Aucun torrent";
+"menu.no_torrents" = "No downloads";
 "menu.speeds" = "↓ %@   ↑ %@";
 "menu.more" = "et %d de plus…";
 "menu.open" = "Ouvrir Sift";
@@ -147,3 +147,7 @@
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";
 "space.edit.save" = "Save";
+"action.delete_file" = "Delete file…";
+"action.copy_url" = "Copy URL";
+"confirm.delete_file.title" = "Delete file?";
+"confirm.delete_file.message" = "“%@” will be permanently removed.";

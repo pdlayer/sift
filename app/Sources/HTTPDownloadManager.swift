@@ -308,8 +308,8 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                 let videoFile = tempDir.appendingPathComponent("video.mp4")
                 let audioFile = tempDir.appendingPathComponent("audio.m4a")
 
-                async let vData = self.downloadAdaptiveTrack(url: resolved.videoURL, to: videoFile)
-                async let aData = self.downloadAdaptiveTrack(url: audioURL, to: audioFile)
+                async let vData = self.downloadAdaptiveTrack(url: resolved.videoURL, to: videoFile, userAgent: resolved.userAgent)
+                async let aData = self.downloadAdaptiveTrack(url: audioURL, to: audioFile, userAgent: resolved.userAgent)
                 let (vBytes, aBytes) = try await (vData, aData)
                 try Task.checkCancellation()
 
@@ -346,14 +346,53 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         hlsTasks[id] = task
     }
 
-    private func downloadAdaptiveTrack(url: URL, to dest: URL) async throws -> UInt64 {
-        let (data, response) = try await session.data(from: url)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw NSError(domain: "SiftYT", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
+    private func downloadAdaptiveTrack(url: URL, to dest: URL, userAgent: String) async throws -> UInt64 {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: dest.path) {
+            try? fm.removeItem(at: dest)
         }
-        try Task.checkCancellation()
-        try data.write(to: dest)
-        return UInt64(data.count)
+        fm.createFile(atPath: dest.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: dest)
+        defer { try? handle.close() }
+
+        let chunkSize: UInt64 = 4 * 1024 * 1024
+        var offset: UInt64 = 0
+        var totalSize: UInt64?
+
+        while true {
+            try Task.checkCancellation()
+            var req = URLRequest(url: url)
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            let end = totalSize.map { min(offset + chunkSize - 1, $0 - 1) } ?? (offset + chunkSize - 1)
+            req.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
+            req.timeoutInterval = 30
+
+            let (data, response) = try await session.data(for: req)
+            guard let http = response as? HTTPURLResponse else {
+                throw NSError(domain: "SiftYT", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid HTTP response"])
+            }
+            guard http.statusCode == 206 || http.statusCode == 200 else {
+                throw NSError(domain: "SiftYT", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
+            }
+
+            try handle.write(contentsOf: data)
+            offset += UInt64(data.count)
+
+            if http.statusCode == 200 {
+                return offset
+            }
+
+            if totalSize == nil,
+               let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
+               let slashIdx = contentRange.lastIndex(of: "/") {
+                let totalStr = contentRange[contentRange.index(after: slashIdx)...].trimmingCharacters(in: .whitespaces)
+                totalSize = UInt64(totalStr)
+            }
+
+            if data.isEmpty { break }
+            if let totalSize, offset >= totalSize { break }
+        }
+        return offset
     }
 
     private nonisolated static func remuxMP4(videoURL: URL, audioURL: URL, outputURL: URL) async throws {

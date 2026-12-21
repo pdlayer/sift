@@ -10,7 +10,7 @@
 "action.show_in_finder" = "إظهار في Finder";
 "action.copy_magnet" = "نسخ رابط المغناطيس";
 "action.remove" = "إزالة من القائمة";
-"action.delete" = "حذف التورنت والملفات…";
+"action.delete" = "Delete download and files…";
 "confirm.delete.title" = "حذف الملفات المنزلة؟";
 "confirm.delete.message" = "ستتم إزالة الملفات في «%@» نهائيًا.";
 "confirm.delete.confirm" = "حذف";
@@ -44,7 +44,7 @@
 "details.apply" = "تطبيق";
 "details.close" = "إغلاق";
 "details.load_failed" = "تعذر تحميل تفاصيل التورنت.";
-"menu.no_torrents" = "لا توجد ملفات تورنت";
+"menu.no_torrents" = "No downloads";
 "menu.speeds" = "↓ %@   ↑ %@";
 "menu.more" = "و%d أخرى…";
 "menu.open" = "فتح Sift";
@@ -147,3 +147,7 @@
 "space.edit.title" = "Edit Space";
 "space.edit.action" = "Edit Space…";
 "space.edit.save" = "Save";
+"action.delete_file" = "Delete file…";
+"action.copy_url" = "Copy URL";
+"confirm.delete_file.title" = "Delete file?";
+"confirm.delete_file.message" = "“%@” will be permanently removed.";
