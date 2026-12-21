@@ -372,6 +372,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                 throw NSError(domain: "SiftYT", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid HTTP response"])
             }
             guard http.statusCode == 206 || http.statusCode == 200 else {
+                AppLog.error("yt", "track HTTP \(http.statusCode) offset=\(offset) host=\(url.host ?? "?")")
                 throw NSError(domain: "SiftYT", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
             }
 

@@ -82,12 +82,33 @@ enum YouTubeExtractor {
         var lastError: Error = YouTubeExtractorError.noDirectStream
         for client in clients {
             do {
-                return try await fetchPlayer(videoID: videoID, client: client, session: session)
+                let resolved = try await fetchPlayer(videoID: videoID, client: client, session: session)
+                let status = await probeStream(url: resolved.videoURL, userAgent: resolved.userAgent, session: session)
+                AppLog.info("yt", "client=\(client.name) video=\(videoID) probe=\(status) title=\(resolved.title)")
+                if status == 200 || status == 206 {
+                    return resolved
+                }
+                lastError = NSError(domain: "SiftYT", code: status, userInfo: [NSLocalizedDescriptionKey: "HTTP \(status) (\(client.name))"])
             } catch {
+                AppLog.error("yt", "client=\(client.name) video=\(videoID) failed: \(error.localizedDescription)")
                 lastError = error
             }
         }
         throw lastError
+    }
+
+    private static func probeStream(url: URL, userAgent: String, session: URLSession) async -> Int {
+        var req = URLRequest(url: url)
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        req.timeoutInterval = 8
+        do {
+            let (_, resp) = try await session.data(for: req)
+            return (resp as? HTTPURLResponse)?.statusCode ?? -1
+        } catch {
+            AppLog.error("yt", "probe error: \(error.localizedDescription)")
+            return -1
+        }
     }
 
     private static func fetchPlayer(

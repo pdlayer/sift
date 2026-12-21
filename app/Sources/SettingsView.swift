@@ -236,6 +236,12 @@ private struct DiagnosticsTab: View {
                 Divider()
 
                 HStack {
+                    Button {
+                        AppLog.revealInFinder()
+                    } label: {
+                        Label("Открыть лог", systemImage: "doc.text.magnifyingglass")
+                    }
+                    .glassButton()
                     Spacer()
                     Button {
                         NSPasteboard.general.clearContents()
