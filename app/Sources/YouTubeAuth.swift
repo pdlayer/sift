@@ -12,7 +12,8 @@ final class YouTubeAuthManager: ObservableObject {
         Task { await refreshCookies() }
     }
 
-    func refreshCookies() async {
+    @discardableResult
+    func refreshCookies() async -> Bool {
         let store = WKWebsiteDataStore.default().httpCookieStore
         let allCookies = await store.allCookies()
         let ytCookies = allCookies.filter { cookie in
@@ -26,6 +27,7 @@ final class YouTubeAuthManager: ObservableObject {
         } else {
             cookieHeader = nil
         }
+        return hasAuth
     }
 
     func signOut() async {
@@ -68,18 +70,27 @@ struct YouTubeLoginSheet: View {
 
             Divider()
 
-            YouTubeWebView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            YouTubeWebView {
+                dismiss()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: 560, height: 640)
     }
 }
 
 private struct YouTubeWebView: NSViewRepresentable {
+    let onSignedIn: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSignedIn: onSignedIn)
+    }
+
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
         if let url = URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F") {
             view.load(URLRequest(url: url))
         }
@@ -87,4 +98,27 @@ private struct YouTubeWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        let onSignedIn: () -> Void
+        private var finished = false
+
+        init(onSignedIn: @escaping () -> Void) {
+            self.onSignedIn = onSignedIn
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard !finished,
+                  let host = webView.url?.host?.lowercased(),
+                  host.contains("youtube.com") else {
+                return
+            }
+            Task { @MainActor in
+                if await YouTubeAuthManager.shared.refreshCookies(), !self.finished {
+                    self.finished = true
+                    self.onSignedIn()
+                }
+            }
+        }
+    }
 }
