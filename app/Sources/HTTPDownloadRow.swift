@@ -54,7 +54,14 @@ struct HTTPDownloadRow: View {
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
-                    if item.isHLS && !item.finished {
+                    if item.isYouTube && !item.finished {
+                        Text("YT")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.red.opacity(0.14), in: Capsule())
+                    } else if item.isHLS && !item.finished {
                         Text("HLS")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.purple)

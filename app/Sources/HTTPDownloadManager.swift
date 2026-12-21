@@ -31,6 +31,7 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var createdAt: Date
     var segments: [HTTPDownloadSegment]?
     var isHLS: Bool = false
+    var isYouTube: Bool = false
     var hlsDoneSegments: Int?
     var hlsTotalSegments: Int?
 
@@ -40,7 +41,7 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var finished: Bool { state == .completed }
 
     enum CodingKeys: String, CodingKey {
-        case id, urlString, fileName, destinationPath, progressBytes, totalBytes, state, error, createdAt, segments, isHLS, hlsDoneSegments, hlsTotalSegments
+        case id, urlString, fileName, destinationPath, progressBytes, totalBytes, state, error, createdAt, segments, isHLS, isYouTube, hlsDoneSegments, hlsTotalSegments
     }
 
     var destinationURL: URL {
@@ -111,12 +112,18 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             return false
         }
 
-        let isHLS = HLSPlaylistParser.isHLSURL(url)
+        let isYouTube = YouTubeExtractor.isYouTubeURL(url)
+        let isHLS = !isYouTube && HLSPlaylistParser.isHLSURL(url)
         let id = "http-\(UUID().uuidString)"
         let rawName = url.lastPathComponent.isEmpty ? "download" : url.lastPathComponent
-        let baseName = isHLS
-            ? ((rawName as NSString).deletingPathExtension.isEmpty ? "video" : (rawName as NSString).deletingPathExtension) + ".ts"
-            : rawName
+        let baseName: String
+        if isYouTube {
+            baseName = (YouTubeExtractor.extractVideoID(from: url) ?? "video") + ".mp4"
+        } else if isHLS {
+            baseName = ((rawName as NSString).deletingPathExtension.isEmpty ? "video" : (rawName as NSString).deletingPathExtension) + ".ts"
+        } else {
+            baseName = rawName
+        }
         let suggested = sanitizeFileName(baseName)
         let dest = uniqueDestinationURL(for: suggested)
 
@@ -131,11 +138,14 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             error: nil,
             createdAt: Date(),
             segments: nil,
-            isHLS: isHLS
+            isHLS: isHLS,
+            isYouTube: isYouTube
         )
         items.insert(item, at: 0)
         save()
-        if isHLS {
+        if isYouTube {
+            startYouTube(id: id, url: url)
+        } else if isHLS {
             startHLS(id: id, url: url)
         } else {
             probeAndStart(id: id, url: url)
@@ -191,6 +201,12 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         items[idx].state = .downloading
         items[idx].error = nil
         lastBytesSample[id] = (items[idx].progressBytes, Date().timeIntervalSinceReferenceDate)
+
+        if items[idx].isYouTube && items[idx].segments == nil && items[idx].progressBytes == 0 {
+            startYouTube(id: id, url: url)
+            save()
+            return
+        }
 
         if items[idx].isHLS {
             startHLS(id: id, url: url)
@@ -259,6 +275,39 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         guard let item = items.first(where: { $0.id == id }) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(item.urlString, forType: .string)
+    }
+
+    private func startYouTube(id: String, url: URL) {
+        let task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let resolved = try await YouTubeExtractor.resolve(url: url, session: self.session)
+                guard !Task.isCancelled,
+                      let idx = self.items.firstIndex(where: { $0.id == id }) else { return }
+
+                let safeName = self.sanitizeFileName("\(resolved.title).\(resolved.fileExtension)")
+                let dest = self.uniqueDestinationURL(for: safeName)
+                self.items[idx].fileName = dest.lastPathComponent
+                self.items[idx].destinationPath = dest.path
+                if let len = resolved.contentLength, len > 0 {
+                    self.items[idx].totalBytes = len
+                }
+                self.save()
+                self.hlsTasks.removeValue(forKey: id)
+                self.probeAndStart(id: id, url: resolved.directURL)
+            } catch is CancellationError {
+                self.hlsTasks.removeValue(forKey: id)
+            } catch {
+                self.hlsTasks.removeValue(forKey: id)
+                if let idx = self.items.firstIndex(where: { $0.id == id }) {
+                    self.items[idx].state = .error
+                    self.items[idx].error = error.localizedDescription
+                    self.items[idx].downloadSpeed = 0
+                    self.save()
+                }
+            }
+        }
+        hlsTasks[id] = task
     }
 
     private func startHLS(id: String, url: URL) {
