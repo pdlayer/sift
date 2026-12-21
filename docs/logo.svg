@@ -1,12 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 96" width="260" height="96" role="img" aria-label="Sift">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 96" width="212" height="96" role="img" aria-label="Sift">
   <defs>
     <linearGradient id="accent" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#6DD0FF"/>
       <stop offset="100%" stop-color="#1E7CFF"/>
-    </linearGradient>
-    <linearGradient id="whiteTile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#8E8E93" stop-opacity="0.78"/>
-      <stop offset="100%" stop-color="#636366" stop-opacity="0.62"/>
     </linearGradient>
     <style>
       .word {
@@ -16,22 +12,22 @@
         letter-spacing: -2px;
         fill: #1C1C1E;
       }
-      .mid { fill: #8E8E93; opacity: 0.78; }
+      .mid { fill: #8E8E93; opacity: 0.72; }
       .dim { fill: #8E8E93; opacity: 0.18; }
       @media (prefers-color-scheme: dark) {
         .word { fill: #F5F5F7; }
-        .mid { fill: #E5E7EB; opacity: 0.90; }
-        .dim { fill: #FFFFFF; opacity: 0.18; }
+        .mid { fill: #E5E7EB; opacity: 0.88; }
+        .dim { fill: #FFFFFF; opacity: 0.16; }
       }
     </style>
   </defs>
 
-  <!-- 3x3 BitTorrent piece grid forming "S" using all 3 icon tones: accent blue, light/mid, dim -->
+  <!-- 3x3 BitTorrent piece grid S-mark (all 3 icon tones) -->
   <g transform="translate(8, 16)">
     <!-- Row 1: mid · BLUE · BLUE -->
     <rect x="0"  y="0"  width="18" height="18" rx="4.8" class="mid"/>
     <rect x="22" y="0"  width="18" height="18" rx="4.8" fill="url(#accent)"/>
-    <rect x="44" y="0"  width="18" height="18" rx="4.8" fill="url(#accent)" opacity="0.86"/>
+    <rect x="44" y="0"  width="18" height="18" rx="4.8" fill="url(#accent)"/>
 
     <!-- Row 2: dim · BLUE · dim -->
     <rect x="0"  y="22" width="18" height="18" rx="4.8" class="dim"/>
@@ -39,7 +35,7 @@
     <rect x="44" y="22" width="18" height="18" rx="4.8" class="dim"/>
 
     <!-- Row 3: BLUE · BLUE · mid -->
-    <rect x="0"  y="44" width="18" height="18" rx="4.8" fill="url(#accent)" opacity="0.86"/>
+    <rect x="0"  y="44" width="18" height="18" rx="4.8" fill="url(#accent)"/>
     <rect x="22" y="44" width="18" height="18" rx="4.8" fill="url(#accent)"/>
     <rect x="44" y="44" width="18" height="18" rx="4.8" class="mid"/>
   </g>
