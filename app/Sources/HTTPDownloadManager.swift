@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Foundation
 import SwiftUI
 
@@ -293,8 +294,43 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                     self.items[idx].totalBytes = len
                 }
                 self.save()
+
+                guard let audioURL = resolved.audioURL else {
+                    self.hlsTasks.removeValue(forKey: id)
+                    self.probeAndStart(id: id, url: resolved.videoURL)
+                    return
+                }
+
+                // Download adaptive video + audio tracks concurrently and remux with AVFoundation.
+                let fm = FileManager.default
+                let tempDir = self.resumeDir.appendingPathComponent("yt-\(id)", isDirectory: true)
+                try? fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+                let videoFile = tempDir.appendingPathComponent("video.mp4")
+                let audioFile = tempDir.appendingPathComponent("audio.m4a")
+
+                async let vData = self.downloadAdaptiveTrack(url: resolved.videoURL, to: videoFile)
+                async let aData = self.downloadAdaptiveTrack(url: audioURL, to: audioFile)
+                let (vBytes, aBytes) = try await (vData, aData)
+                try Task.checkCancellation()
+
+                if let i = self.items.firstIndex(where: { $0.id == id }) {
+                    self.items[i].progressBytes = vBytes + aBytes
+                    self.items[i].totalBytes = max(self.items[i].totalBytes, vBytes + aBytes)
+                }
+
+                try await Self.remuxMP4(videoURL: videoFile, audioURL: audioFile, outputURL: dest)
+                try? fm.removeItem(at: tempDir)
+
+                guard let finalIdx = self.items.firstIndex(where: { $0.id == id }) else { return }
+                let finalSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? UInt64) ?? (vBytes + aBytes)
+                self.items[finalIdx].progressBytes = finalSize
+                self.items[finalIdx].totalBytes = finalSize
+                self.items[finalIdx].state = .completed
+                self.items[finalIdx].downloadSpeed = 0
+                self.items[finalIdx].etaSeconds = nil
+                self.items[finalIdx].error = nil
                 self.hlsTasks.removeValue(forKey: id)
-                self.probeAndStart(id: id, url: resolved.directURL)
+                self.save()
             } catch is CancellationError {
                 self.hlsTasks.removeValue(forKey: id)
             } catch {
@@ -308,6 +344,51 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             }
         }
         hlsTasks[id] = task
+    }
+
+    private func downloadAdaptiveTrack(url: URL, to dest: URL) async throws -> UInt64 {
+        let (data, response) = try await session.data(from: url)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw NSError(domain: "SiftYT", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
+        }
+        try Task.checkCancellation()
+        try data.write(to: dest)
+        return UInt64(data.count)
+    }
+
+    private nonisolated static func remuxMP4(videoURL: URL, audioURL: URL, outputURL: URL) async throws {
+        let composition = AVMutableComposition()
+        let videoAsset = AVURLAsset(url: videoURL)
+        let audioAsset = AVURLAsset(url: audioURL)
+
+        let vDuration = try await videoAsset.load(.duration)
+        if let vTrack = try await videoAsset.loadTracks(withMediaType: .video).first,
+           let compV = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            try compV.insertTimeRange(CMTimeRange(start: .zero, duration: vDuration), of: vTrack, at: .zero)
+        }
+        let aDuration = try await audioAsset.load(.duration)
+        if let aTrack = try await audioAsset.loadTracks(withMediaType: .audio).first,
+           let compA = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            let dur = CMTimeMinimum(vDuration, aDuration)
+            try compA.insertTimeRange(CMTimeRange(start: .zero, duration: dur), of: aTrack, at: .zero)
+        }
+
+        let fm = FileManager.default
+        try? fm.createDirectory(at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if fm.fileExists(atPath: outputURL.path) {
+            try? fm.removeItem(at: outputURL)
+        }
+
+        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+            throw NSError(domain: "SiftYT", code: 10, userInfo: [NSLocalizedDescriptionKey: "Could not create MP4 exporter"])
+        }
+        exporter.outputURL = outputURL
+        exporter.outputFileType = .mp4
+
+        await exporter.export()
+        if let error = exporter.error {
+            throw error
+        }
     }
 
     private func startHLS(id: String, url: URL) {

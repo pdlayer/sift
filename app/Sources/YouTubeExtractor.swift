@@ -2,7 +2,8 @@ import Foundation
 
 struct ResolvedYouTubeStream {
     let title: String
-    let directURL: URL
+    let videoURL: URL
+    let audioURL: URL?
     let fileExtension: String
     let contentLength: UInt64?
 }
@@ -19,13 +20,14 @@ enum YouTubeExtractorError: LocalizedError {
         case .unplayable(let reason):
             return reason
         case .noDirectStream:
-            return "YouTube не отдал прямой MP4-поток (возможно, ролик защищён или требует подписи)."
+            return "YouTube не отдал прямой поток (возможно, ролик защищён или требует входа)."
         }
     }
 }
 
 /// Native, zero-dependency YouTube InnerTube player resolver.
-/// Resolves progressive MP4 streams directly from youtubei/v1/player without yt-dlp or external proxies.
+/// Extracts either a progressive MP4 or a direct (video, audio) pair from `adaptiveFormats`
+/// (remuxed locally with AVFoundation — no yt-dlp, no ffmpeg, no login required).
 enum YouTubeExtractor {
     static func isYouTubeURL(_ url: URL) -> Bool {
         extractVideoID(from: url) != nil
@@ -61,19 +63,18 @@ enum YouTubeExtractor {
             throw YouTubeExtractorError.invalidVideoID
         }
 
-        // Try Android first, then iOS client context — both often return direct progressive MP4 URLs.
         let clients: [(name: String, version: String, userAgent: String, extra: [String: Any])] = [
             (
-                "ANDROID",
-                "19.44.38",
-                "com.google.android.youtube/19.44.38 (Linux; U; Android 14) gzip",
-                ["androidSdkVersion": 34, "osName": "Android", "osVersion": "14"]
+                "IOS",
+                "20.03.02",
+                "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X)",
+                ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.2.1.22C161"]
             ),
             (
-                "IOS",
-                "19.45.4",
-                "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1 like Mac OS X)",
-                ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.1.0.22B83"]
+                "ANDROID",
+                "20.10.38",
+                "com.google.android.youtube/20.10.38 (Linux; U; Android 15) gzip",
+                ["androidSdkVersion": 35, "osName": "Android", "osVersion": "15"]
             ),
         ]
 
@@ -134,38 +135,102 @@ enum YouTubeExtractor {
         let title = (videoDetails?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedTitle = (title?.isEmpty == false) ? title! : videoID
 
-        guard let streamingData = json["streamingData"] as? [String: Any],
-              let formats = streamingData["formats"] as? [[String: Any]] else {
+        guard let streamingData = json["streamingData"] as? [String: Any] else {
             throw YouTubeExtractorError.noDirectStream
         }
 
-        // Prefer highest-resolution progressive MP4 with a direct `url` (no cipher needed).
-        let candidates = formats.compactMap { fmt -> (height: Int, bitrate: Int, url: URL, ext: String, length: UInt64?)? in
+        // 1. Progressive muxed MP4 if YouTube still returns one.
+        if let formats = streamingData["formats"] as? [[String: Any]] {
+            let progressive = formats.compactMap { fmt -> (height: Int, bitrate: Int, url: URL, length: UInt64?)? in
+                guard let urlStr = fmt["url"] as? String,
+                      let streamURL = URL(string: urlStr) else {
+                    return nil
+                }
+                let mime = (fmt["mimeType"] as? String ?? "").lowercased()
+                guard mime.contains("mp4") else { return nil }
+                return (
+                    fmt["height"] as? Int ?? 0,
+                    fmt["bitrate"] as? Int ?? 0,
+                    streamURL,
+                    (fmt["contentLength"] as? String).flatMap(UInt64.init)
+                )
+            }
+            if let best = progressive.max(by: { $0.height != $1.height ? $0.height < $1.height : $0.bitrate < $1.bitrate }) {
+                return ResolvedYouTubeStream(
+                    title: resolvedTitle,
+                    videoURL: best.url,
+                    audioURL: nil,
+                    fileExtension: "mp4",
+                    contentLength: best.length
+                )
+            }
+        }
+
+        // 2. Adaptive streams (standard in YouTube 2026): best H.264 video/mp4 + best AAC audio/mp4.
+        guard let adaptive = streamingData["adaptiveFormats"] as? [[String: Any]] else {
+            throw YouTubeExtractorError.noDirectStream
+        }
+
+        let videoCandidates = adaptive.compactMap { fmt -> (isH264: Bool, height: Int, bitrate: Int, url: URL, length: UInt64?)? in
             guard let urlStr = fmt["url"] as? String,
                   let streamURL = URL(string: urlStr) else {
                 return nil
             }
             let mime = (fmt["mimeType"] as? String ?? "").lowercased()
-            let ext = mime.contains("webm") ? "webm" : "mp4"
-            let height = fmt["height"] as? Int ?? 0
-            let bitrate = fmt["bitrate"] as? Int ?? 0
-            let length = (fmt["contentLength"] as? String).flatMap(UInt64.init)
-            return (height, bitrate, streamURL, ext, length)
+            guard mime.hasPrefix("video/mp4") else { return nil }
+            let isH264 = mime.contains("avc1")
+            return (
+                isH264,
+                fmt["height"] as? Int ?? 0,
+                fmt["bitrate"] as? Int ?? 0,
+                streamURL,
+                (fmt["contentLength"] as? String).flatMap(UInt64.init)
+            )
         }
 
-        guard let best = candidates.max(by: {
-            if $0.ext != $1.ext { return $0.ext != "mp4" }
+        let audioCandidates = adaptive.compactMap { fmt -> (isAAC: Bool, bitrate: Int, url: URL, length: UInt64?)? in
+            guard let urlStr = fmt["url"] as? String,
+                  let streamURL = URL(string: urlStr) else {
+                return nil
+            }
+            let mime = (fmt["mimeType"] as? String ?? "").lowercased()
+            guard mime.hasPrefix("audio/mp4") else { return nil }
+            let isAAC = mime.contains("mp4a")
+            return (
+                isAAC,
+                fmt["bitrate"] as? Int ?? 0,
+                streamURL,
+                (fmt["contentLength"] as? String).flatMap(UInt64.init)
+            )
+        }
+
+        guard let bestVideo = videoCandidates.max(by: {
+            if $0.isH264 != $1.isH264 { return !$0.isH264 }
             if $0.height != $1.height { return $0.height < $1.height }
             return $0.bitrate < $1.bitrate
         }) else {
             throw YouTubeExtractorError.noDirectStream
         }
 
+        let bestAudio = audioCandidates.max(by: {
+            if $0.isAAC != $1.isAAC { return !$0.isAAC }
+            return $0.bitrate < $1.bitrate
+        })
+
+        let totalLen: UInt64? = {
+            switch (bestVideo.length, bestAudio?.length) {
+            case (let v?, let a?): return v + a
+            case (let v?, nil): return v
+            default: return nil
+            }
+        }()
+
         return ResolvedYouTubeStream(
             title: resolvedTitle,
-            directURL: best.url,
-            fileExtension: best.ext,
-            contentLength: best.length
+            videoURL: bestVideo.url,
+            audioURL: bestAudio?.url,
+            fileExtension: "mp4",
+            contentLength: totalLen
         )
     }
 }
