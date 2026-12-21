@@ -79,12 +79,13 @@ enum YouTubeExtractor {
             ),
         ]
 
+        let cookieHeader = await MainActor.run { YouTubeAuthManager.shared.cookieHeader }
         var lastError: Error = YouTubeExtractorError.noDirectStream
         for client in clients {
             do {
-                let resolved = try await fetchPlayer(videoID: videoID, client: client, session: session)
-                let status = await probeStream(url: resolved.videoURL, userAgent: resolved.userAgent, session: session)
-                AppLog.info("yt", "client=\(client.name) video=\(videoID) probe=\(status) title=\(resolved.title)")
+                let resolved = try await fetchPlayer(videoID: videoID, client: client, cookieHeader: cookieHeader, session: session)
+                let status = await probeStream(url: resolved.videoURL, userAgent: resolved.userAgent, cookieHeader: cookieHeader, session: session)
+                AppLog.info("yt", "client=\(client.name) video=\(videoID) auth=\(cookieHeader != nil) probe=\(status) title=\(resolved.title)")
                 if status == 200 || status == 206 {
                     return resolved
                 }
@@ -97,9 +98,12 @@ enum YouTubeExtractor {
         throw lastError
     }
 
-    private static func probeStream(url: URL, userAgent: String, session: URLSession) async -> Int {
+    private static func probeStream(url: URL, userAgent: String, cookieHeader: String?, session: URLSession) async -> Int {
         var req = URLRequest(url: url)
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let cookieHeader {
+            req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+        }
         req.setValue("bytes=0-1", forHTTPHeaderField: "Range")
         req.timeoutInterval = 8
         do {
@@ -114,6 +118,7 @@ enum YouTubeExtractor {
     private static func fetchPlayer(
         videoID: String,
         client: (name: String, version: String, userAgent: String, extra: [String: Any]),
+        cookieHeader: String?,
         session: URLSession
     ) async throws -> ResolvedYouTubeStream {
         let endpoint = URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!
@@ -121,6 +126,9 @@ enum YouTubeExtractor {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
+        if let cookieHeader {
+            req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+        }
         req.timeoutInterval = 15
 
         var clientDict: [String: Any] = [

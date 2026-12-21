@@ -25,6 +25,8 @@ private struct GeneralSettingsTab: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: AppSettings
     @ObservedObject private var network = NetworkMonitor.shared
+    @ObservedObject private var ytAuth = YouTubeAuthManager.shared
+    @State private var showYTLogin = false
 
     private var hasChanges: Bool {
         settings.engineKey != store.appliedEngineKey || !store.isEngineRunning
@@ -51,6 +53,30 @@ private struct GeneralSettingsTab: View {
                         }
                         Button("Выбрать…") {
                             chooseDownloadFolder()
+                        }
+                    }
+                }
+
+                Section("YouTube") {
+                    HStack(spacing: 10) {
+                        Image(systemName: ytAuth.isSignedIn ? "checkmark.circle.fill" : "person.crop.circle")
+                            .foregroundStyle(ytAuth.isSignedIn ? Color.green : Color.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(ytAuth.isSignedIn ? "Аккаунт подключён" : "Вход не выполнен")
+                                .font(.callout.weight(.medium))
+                            Text("Локальные cookies в системном WebKit — нужны для длинных видео YouTube.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if ytAuth.isSignedIn {
+                            Button("Выйти") {
+                                Task { await ytAuth.signOut() }
+                            }
+                            .buttonStyle(.link)
+                        }
+                        Button(ytAuth.isSignedIn ? "Обновить" : "Войти…") {
+                            showYTLogin = true
                         }
                     }
                 }
@@ -156,6 +182,9 @@ private struct GeneralSettingsTab: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
+        }
+        .sheet(isPresented: $showYTLogin) {
+            YouTubeLoginSheet()
         }
     }
 

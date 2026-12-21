@@ -363,6 +363,9 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             try Task.checkCancellation()
             var req = URLRequest(url: url)
             req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            if let cookieHeader = YouTubeAuthManager.shared.cookieHeader {
+                req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+            }
             let end = totalSize.map { min(offset + chunkSize - 1, $0 - 1) } ?? (offset + chunkSize - 1)
             req.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
             req.timeoutInterval = 30

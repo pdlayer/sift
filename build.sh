@@ -64,7 +64,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resourc
 
 SWIFT_FLAGS=(
   -O -swift-version 5 -parse-as-library
-  -framework SwiftUI -framework AppKit -framework UniformTypeIdentifiers -framework Quartz -framework AVFoundation
+  -framework SwiftUI -framework AppKit -framework UniformTypeIdentifiers -framework Quartz -framework AVFoundation -framework WebKit
   -I "$ROOT/bindings/include"
   -L "$LIBDIR" -lsift_engine
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks
