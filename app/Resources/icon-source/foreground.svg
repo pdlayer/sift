@@ -9,16 +9,19 @@
       <stop offset="100%" stop-color="#CED7E6"/>
     </linearGradient>
   </defs>
-  <!-- 3x3 grid scaled to 680x680 (172..852), cell 200x200, gap 40, rx 44 -->
-  <rect x="172" y="172" width="200" height="200" rx="44" fill="url(#done)"/>
-  <rect x="412" y="172" width="200" height="200" rx="44" fill="url(#whiteBlock)" fill-opacity="0.95"/>
-  <rect x="652" y="172" width="200" height="200" rx="44" fill="url(#done)" fill-opacity="0.78"/>
+  <!-- 3x3 S-mark grid scaled to 680x680 (172..852), cell 200x200, gap 40, rx 44 -->
+  <!-- Row 1: mid · BLUE · BLUE -->
+  <rect x="172" y="172" width="200" height="200" rx="44" fill="url(#whiteBlock)" fill-opacity="0.90"/>
+  <rect x="412" y="172" width="200" height="200" rx="44" fill="url(#done)"/>
+  <rect x="652" y="172" width="200" height="200" rx="44" fill="url(#done)"/>
 
-  <rect x="172" y="412" width="200" height="200" rx="44" fill="url(#whiteBlock)" fill-opacity="0.90"/>
+  <!-- Row 2: dim · BLUE · dim -->
+  <rect x="172" y="412" width="200" height="200" rx="44" fill="#FFFFFF" fill-opacity="0.20"/>
   <rect x="412" y="412" width="200" height="200" rx="44" fill="url(#done)"/>
-  <rect x="652" y="412" width="200" height="200" rx="44" fill="#FFFFFF" fill-opacity="0.24"/>
+  <rect x="652" y="412" width="200" height="200" rx="44" fill="#FFFFFF" fill-opacity="0.20"/>
 
-  <rect x="172" y="652" width="200" height="200" rx="44" fill="#FFFFFF" fill-opacity="0.20"/>
-  <rect x="412" y="652" width="200" height="200" rx="44" fill="url(#done)" fill-opacity="0.65"/>
-  <rect x="652" y="652" width="200" height="200" rx="44" fill="url(#whiteBlock)" fill-opacity="0.92"/>
+  <!-- Row 3: BLUE · BLUE · mid -->
+  <rect x="172" y="652" width="200" height="200" rx="44" fill="url(#done)"/>
+  <rect x="412" y="652" width="200" height="200" rx="44" fill="url(#done)"/>
+  <rect x="652" y="652" width="200" height="200" rx="44" fill="url(#whiteBlock)" fill-opacity="0.90"/>
 </svg>
