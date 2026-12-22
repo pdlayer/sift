@@ -104,6 +104,12 @@ cp "$ROOT/app/Resources/Assets.car" "$APP/Contents/Resources/"
 cp "$ROOT/app/Resources/world-land.json" "$APP/Contents/Resources/"
 cp "$ROOT/app/Resources/ip-country.bin" "$APP/Contents/Resources/"
 cp "$ROOT/app/Resources/ip-country-v6.bin" "$APP/Contents/Resources/"
+if [ ! -f "$ROOT/app/Resources/ThirdPartyLicenses.json" ] \
+   || [ "$ROOT/Cargo.lock" -nt "$ROOT/app/Resources/ThirdPartyLicenses.json" ] \
+   || [ "$ROOT/LICENSE" -nt "$ROOT/app/Resources/ThirdPartyLicenses.json" ]; then
+  python3 "$ROOT/scripts/generate-licenses.py"
+fi
+cp "$ROOT/app/Resources/ThirdPartyLicenses.json" "$APP/Contents/Resources/"
 cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES" "$APP/Contents/Resources/"
 
 codesign --force --sign - "$APP/Contents/Frameworks/libsift_engine.dylib"

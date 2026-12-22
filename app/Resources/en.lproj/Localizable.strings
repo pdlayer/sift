@@ -151,3 +151,12 @@
 "action.copy_url" = "Copy URL";
 "confirm.delete_file.title" = "Delete file?";
 "confirm.delete_file.message" = "“%@” will be permanently removed.";
+"about.menu" = "About Sift";
+"about.title" = "About Sift";
+"about.version" = "Version %@ (%@)";
+"settings.tab.licenses" = "Licenses";
+"licenses.section.app" = "Application";
+"licenses.section.core" = "Core Components & Data";
+"licenses.section.deps" = "Rust Dependencies (%d)";
+"licenses.search" = "Filter by name or license";
+"licenses.copy" = "Copy text";

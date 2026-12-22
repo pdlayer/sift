@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @main
 struct SiftApp: App {
+    @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = AppStore.shared
     @StateObject private var settings = AppSettings.shared
@@ -33,6 +34,12 @@ struct SiftApp: App {
         .defaultSize(width: 900, height: 600)
         .windowResizability(.contentMinSize)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button(L("about.menu")) {
+                    openWindow(id: "about")
+                }
+            }
+
             CommandGroup(replacing: .newItem) {
                 Button(L("header.add_magnet")) {
                     NotificationCenter.default.post(name: .siftAddMagnet, object: nil)
@@ -73,6 +80,12 @@ struct SiftApp: App {
                 .environmentObject(store)
                 .environmentObject(settings)
         }
+
+        Window(L("about.title"), id: "about") {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
+        .windowStyle(.hiddenTitleBar)
     }
 }
 

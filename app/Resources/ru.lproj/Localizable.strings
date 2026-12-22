@@ -151,3 +151,12 @@
 "action.copy_url" = "Копировать URL";
 "confirm.delete_file.title" = "Удалить файл?";
 "confirm.delete_file.message" = "Файл «%@» будет удалён навсегда.";
+"about.menu" = "О Sift";
+"about.title" = "О Sift";
+"about.version" = "Версия %@ (%@)";
+"settings.tab.licenses" = "Лицензии";
+"licenses.section.app" = "Приложение";
+"licenses.section.core" = "Основные компоненты и данные";
+"licenses.section.deps" = "Зависимости Rust (%d)";
+"licenses.search" = "Поиск по названию или лицензии";
+"licenses.copy" = "Скопировать текст";

@@ -9,9 +9,12 @@ struct MenuBarLabel: View {
         store.torrents.reduce(0) { $0 + $1.downloadSpeed }
     }
 
+    private static let idleIcon = makeMenuBarIcon(active: false)
+    private static let activeIcon = makeMenuBarIcon(active: true)
+
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: downloadSpeed > 0 ? "arrow.down.circle.fill" : "arrow.down.circle")
+            Image(nsImage: downloadSpeed > 0 ? Self.activeIcon : Self.idleIcon)
             if downloadSpeed > 0 {
                 Text(formatSpeed(downloadSpeed))
                     .monospacedDigit()
@@ -21,6 +24,42 @@ struct MenuBarLabel: View {
             NSApp.activate(ignoringOtherApps: true)
             openWindow(id: "main")
         }
+    }
+
+    // Matches the 3x3 S-mark in app/Resources/icon-source/foreground.svg.
+    private static func makeMenuBarIcon(active: Bool) -> NSImage {
+        let size: CGFloat = 16
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { _ in
+            let cell: CGFloat = 3.6
+            let gap: CGFloat = 1.1
+            let grid = cell * 3 + gap * 2
+            let origin = (size - grid) / 2
+            let radius: CGFloat = 0.85
+
+            let midAlpha: CGFloat = active ? 0.72 : 0.48
+            let dimAlpha: CGFloat = active ? 0.30 : 0.18
+            let alphas: [CGFloat] = [
+                midAlpha, 1.0,      1.0,
+                dimAlpha, 1.0,      dimAlpha,
+                1.0,      1.0,      midAlpha,
+            ]
+
+            for row in 0..<3 {
+                for col in 0..<3 {
+                    let rect = NSRect(
+                        x: origin + CGFloat(col) * (cell + gap),
+                        y: origin + CGFloat(row) * (cell + gap),
+                        width: cell,
+                        height: cell
+                    )
+                    NSColor.black.withAlphaComponent(alphas[row * 3 + col]).setFill()
+                    NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+                }
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 }
 

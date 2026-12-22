@@ -1,5 +1,7 @@
-Sift bundles the following third-party software.
+Sift bundles the following third-party software and data.
 
+Core Rust Libraries
+-------------------
 librqbit (rqbit) 9.1.0
 License: Apache-2.0
 Copyright: rqbit contributors
@@ -10,8 +12,41 @@ License: MPL-2.0
 Copyright: Mozilla Foundation and contributors
 https://github.com/mozilla/uniffi-rs
 
-Full license texts and the complete dependency list are available in the
-Cargo.lock and the respective crate sources (cargo vendor / crates.io).
+tokio 1.54.2
+License: MIT
+Copyright: Tokio Contributors
+https://github.com/tokio-rs/tokio
+
+thiserror 1.0.69 / 2.0.21
+License: MIT OR Apache-2.0
+Copyright: David Tolnay
+https://github.com/dtolnay/thiserror
+
+Bundled Offline Data
+--------------------
+GeoIP Country Data (ip-country.bin, ip-country-v6.bin)
+License: CC-BY-SA-4.0
+This product includes GeoLite2 data created by MaxMind, available from
+https://www.maxmind.com. Country CIDR lists distributed by Loyalsoldier/geoip
+(https://github.com/Loyalsoldier/geoip) were converted into compact binary
+lookup tables for 100% offline country lookup. ShareAlike: these adapted
+database files are distributed separately under the Creative Commons
+Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0,
+https://creativecommons.org/licenses/by-sa/4.0/) and may be freely copied,
+redistributed, or adapted under the same license.
+
+Natural Earth 110m Land (world-land.json)
+License: Public Domain
+Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.
+https://www.naturalearthdata.com/about/terms-of-use/
+
+Complete Dependency Texts
+-------------------------
+Full verbatim license texts for Sift, the bundled datasets, and all 334
+compiled Rust crates (including NOTICE files where provided) are bundled in
+app/Resources/ThirdPartyLicenses.json and accessible inside Sift under
+Settings -> Licenses.
 
 Note: MPL-2.0 is file-level copyleft; the unmodified UniFFI crates retain
-their MPL-2.0 license, while Sift's own source code is under BSD-3-Clause-Clear.
+their MPL-2.0 license. The bundled GeoIP lookup tables remain under CC BY-SA 4.0.
+Sift's own source code is licensed under BSD-3-Clause-Clear.

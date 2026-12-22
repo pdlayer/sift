@@ -16,6 +16,11 @@ struct SettingsView: View {
                 .tabItem {
                     Label(L("settings.tab.diagnostics"), systemImage: "waveform.path.ecg")
                 }
+
+            LicensesTab()
+                .tabItem {
+                    Label(L("settings.tab.licenses"), systemImage: "doc.text")
+                }
         }
         .frame(width: 560, height: 520)
     }
