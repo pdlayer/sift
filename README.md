@@ -28,6 +28,17 @@ This installs `Sift.app` into `~/Applications/Sift.app`.
 
 Optional flags: `./build.sh --release`, `./build.sh --universal`, `./build.sh --no-install`.
 
+### First launch (unsigned app)
+
+If macOS blocks Sift on first launch:
+
+- **macOS 15+ (Sequoia / Tahoe):** try to open Sift, click **Done** on the warning, then open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway**, enter your password, and click **Open**.
+- **Terminal (all macOS versions):**
+
+```sh
+xattr -dr com.apple.quarantine ~/Applications/Sift.app
+```
+
 ## Limitations
 
 - BitTorrent v2-only torrents are not supported yet (v1 and hybrid work).
