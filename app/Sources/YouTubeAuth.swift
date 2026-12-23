@@ -2,6 +2,17 @@ import Security
 import SwiftUI
 import WebKit
 
+enum YouTubeCookieScope {
+    static func allows(_ url: URL) -> Bool {
+        guard let rawHost = url.host?.lowercased() else { return false }
+        let host = rawHost.hasSuffix(".") ? String(rawHost.dropLast()) : rawHost
+        func matches(_ domain: String) -> Bool {
+            host == domain || host.hasSuffix("." + domain)
+        }
+        return matches("youtube.com") || matches("googlevideo.com")
+    }
+}
+
 @MainActor
 final class YouTubeAuthManager: ObservableObject {
     static let shared = YouTubeAuthManager()

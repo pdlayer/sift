@@ -262,3 +262,4 @@
 "error.http.status" = "HTTP %d";
 "error.http.status_client" = "HTTP %d (%@)";
 "error.youtube.status" = "YouTube: %@";
+"error.http.incomplete" = "ファイルのダウンロードが完了する前にサーバーが接続を閉じました。";

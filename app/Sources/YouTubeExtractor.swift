@@ -101,7 +101,7 @@ enum YouTubeExtractor {
     private static func probeStream(url: URL, userAgent: String, cookieHeader: String?, session: URLSession) async -> Int {
         var req = URLRequest(url: url)
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        if let cookieHeader {
+        if let cookieHeader, YouTubeCookieScope.allows(url) {
             req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
         }
         req.setValue("bytes=0-1", forHTTPHeaderField: "Range")
@@ -126,7 +126,7 @@ enum YouTubeExtractor {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
-        if let cookieHeader {
+        if let cookieHeader, YouTubeCookieScope.allows(endpoint) {
             req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
         }
         req.timeoutInterval = 15

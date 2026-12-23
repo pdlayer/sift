@@ -262,3 +262,4 @@
 "error.http.status" = "HTTP %d";
 "error.http.status_client" = "HTTP %d (%@)";
 "error.youtube.status" = "YouTube: %@";
+"error.http.incomplete" = "Der Server hat die Verbindung vor dem Abschluss des Downloads geschlossen.";

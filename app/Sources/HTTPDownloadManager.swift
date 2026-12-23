@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Darwin
 import Foundation
 import SwiftUI
 
@@ -31,6 +32,7 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var error: String?
     var createdAt: Date
     var segments: [HTTPDownloadSegment]?
+    var ifRangeValidator: String? = nil
     var isHLS: Bool = false
     var isYouTube: Bool = false
     var platform: MediaPlatform?
@@ -51,7 +53,7 @@ struct HTTPDownloadItem: Identifiable, Codable, Equatable {
     var finished: Bool { state == .completed }
 
     enum CodingKeys: String, CodingKey {
-        case id, urlString, fileName, destinationPath, progressBytes, totalBytes, state, error, createdAt, segments, isHLS, isYouTube, platform, hlsDoneSegments, hlsTotalSegments
+        case id, urlString, fileName, destinationPath, progressBytes, totalBytes, state, error, createdAt, segments, ifRangeValidator, isHLS, isYouTube, platform, hlsDoneSegments, hlsTotalSegments
     }
 
     var destinationURL: URL {
@@ -82,6 +84,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
     private var downloadTaskToID: [Int: String] = [:]
     private var segmentTasks: [String: [Int: URLSessionDataTask]] = [:]
     private var segmentTaskLookup: [Int: (id: String, segIndex: Int)] = [:]
+    private var cancelledSegmentTaskIDs: Set<Int> = []
     private var segmentHandles: [String: [Int: FileHandle]] = [:]
     private var hlsTasks: [String: Task<Void, Never>] = [:]
     private var resumeDataMap: [String: Data] = [:]
@@ -184,6 +187,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         if let segTasks = segmentTasks.removeValue(forKey: id) {
             for (segIdx, task) in segTasks {
                 segmentTaskLookup.removeValue(forKey: task.taskIdentifier)
+                cancelledSegmentTaskIDs.insert(task.taskIdentifier)
                 task.cancel()
                 closeSegmentHandle(id: id, segIndex: segIdx)
             }
@@ -258,6 +262,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         if let segTasks = segmentTasks.removeValue(forKey: id) {
             for (segIdx, task) in segTasks {
                 segmentTaskLookup.removeValue(forKey: task.taskIdentifier)
+                cancelledSegmentTaskIDs.insert(task.taskIdentifier)
                 task.cancel()
                 closeSegmentHandle(id: id, segIndex: segIdx)
             }
@@ -304,7 +309,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                 switch resolved {
                 case let .direct(title, directURL, ext, length, _):
                     let safeName = self.sanitizeFileName("\(title).\(ext)")
-                    let dest = self.uniqueDestinationURL(for: safeName)
+                    let dest = self.uniqueDestinationURL(for: safeName, excludingID: id)
                     self.items[idx].fileName = dest.lastPathComponent
                     self.items[idx].destinationPath = dest.path
                     if let length, length > 0 {
@@ -317,7 +322,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
 
                 case let .hls(title, playlistURL):
                     let safeName = self.sanitizeFileName("\(title).ts")
-                    let dest = self.uniqueDestinationURL(for: safeName)
+                    let dest = self.uniqueDestinationURL(for: safeName, excludingID: id)
                     self.items[idx].fileName = dest.lastPathComponent
                     self.items[idx].destinationPath = dest.path
                     self.items[idx].isHLS = true
@@ -328,7 +333,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
 
                 case let .adaptivePair(title, videoURL, audioURL, userAgent, length):
                     let safeName = self.sanitizeFileName("\(title).mp4")
-                    let dest = self.uniqueDestinationURL(for: safeName)
+                    let dest = self.uniqueDestinationURL(for: safeName, excludingID: id)
                     self.items[idx].fileName = dest.lastPathComponent
                     self.items[idx].destinationPath = dest.path
                     if let length, length > 0 {
@@ -354,6 +359,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
 
                     try await Self.remuxMP4(videoURL: videoFile, audioURL: audioFile, outputURL: dest)
                     try? fm.removeItem(at: tempDir)
+                    self.applyQuarantine(to: dest)
 
                     guard let finalIdx = self.items.firstIndex(where: { $0.id == id }) else { return }
                     let finalSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? UInt64) ?? (vBytes + aBytes)
@@ -392,6 +398,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         defer { try? handle.close() }
 
         let chunkSize: UInt64 = 256 * 1024 // 256 KiB avoids YouTube's >256KB Range cap on some streams
+        let cookieHeader = YouTubeCookieScope.allows(url) ? YouTubeAuthManager.shared.cookieHeader : nil
         var offset: UInt64 = 0
         var totalSize: UInt64?
 
@@ -399,9 +406,10 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             try Task.checkCancellation()
             var req = URLRequest(url: url)
             req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-            if let cookieHeader = YouTubeAuthManager.shared.cookieHeader {
+            if let cookieHeader {
                 req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
             }
+            let isFirstChunk = offset == 0
             let end = totalSize.map { min(offset + chunkSize - 1, $0 - 1) } ?? (offset + chunkSize - 1)
             req.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
             req.timeoutInterval = 30
@@ -410,34 +418,53 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             guard let http = response as? HTTPURLResponse else {
                 throw NSError(domain: "SiftYT", code: -1, userInfo: [NSLocalizedDescriptionKey: L("error.http.bad_response")])
             }
-            guard http.statusCode == 206 || http.statusCode == 200 else {
+            try Task.checkCancellation()
+
+            if http.statusCode == 403 {
+                AppLog.error("yt", "track HTTP 403 offset=\(offset) host=\(url.host ?? "?")")
+                throw NSError(domain: "SiftYT", code: 403, userInfo: [NSLocalizedDescriptionKey: L("error.youtube.throttled", formatBytes(offset))])
+            }
+
+            if http.statusCode == 200 {
+                // A full response is only valid for the first chunk; later chunks must be 206.
+                guard isFirstChunk, !data.isEmpty else {
+                    throw NSError(domain: "SiftYT", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: L("error.http.bad_response")])
+                }
+                try handle.write(contentsOf: data)
+                offset = UInt64(data.count)
+                if let idx = items.firstIndex(where: { $0.id == id }) {
+                    items[idx].progressBytes += UInt64(data.count)
+                }
+                return offset
+            }
+
+            guard http.statusCode == 206 else {
                 AppLog.error("yt", "track HTTP \(http.statusCode) offset=\(offset) host=\(url.host ?? "?")")
-                let message = http.statusCode == 403
-                    ? L("error.youtube.throttled", formatBytes(offset))
-                    : L("error.http.status", Int(http.statusCode))
-                throw NSError(domain: "SiftYT", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: message])
+                throw NSError(domain: "SiftYT", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: L("error.http.status", Int(http.statusCode))])
+            }
+
+            let contentRange = http.value(forHTTPHeaderField: "Content-Range") ?? ""
+            guard let parsed = Self.parseContentRange(contentRange),
+                  parsed.start == offset,
+                  parsed.end >= parsed.start,
+                  parsed.end <= end,
+                  UInt64(data.count) == parsed.end - parsed.start + 1 else {
+                throw NSError(domain: "SiftYT", code: 206, userInfo: [NSLocalizedDescriptionKey: L("error.http.bad_response")])
+            }
+            if let totalSize, let parsedTotal = parsed.total, parsedTotal != totalSize {
+                throw NSError(domain: "SiftYT", code: 206, userInfo: [NSLocalizedDescriptionKey: L("error.http.bad_response")])
+            }
+            if let parsedTotal = parsed.total {
+                totalSize = parsedTotal
             }
 
             try handle.write(contentsOf: data)
             let chunkBytes = UInt64(data.count)
             offset += chunkBytes
-
             if let idx = items.firstIndex(where: { $0.id == id }) {
                 items[idx].progressBytes += chunkBytes
             }
 
-            if http.statusCode == 200 {
-                return offset
-            }
-
-            if totalSize == nil,
-               let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
-               let slashIdx = contentRange.lastIndex(of: "/") {
-                let totalStr = contentRange[contentRange.index(after: slashIdx)...].trimmingCharacters(in: .whitespaces)
-                totalSize = UInt64(totalStr)
-            }
-
-            if data.isEmpty { break }
             if let totalSize, offset >= totalSize { break }
         }
         return offset
@@ -482,7 +509,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                let (playlistData, _) = try await self.session.data(from: url)
+                let playlistData = try await Self.fetchCheckedData(session: self.session, url: url)
                 guard !Task.isCancelled,
                       let playlistText = String(data: playlistData, encoding: .utf8) else { return }
 
@@ -492,7 +519,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                     guard let bestVariant = HLSPlaylistParser.parseMasterBestVariant(text: playlistText, baseURL: url) else {
                         throw NSError(domain: "SiftHLS", code: 1, userInfo: [NSLocalizedDescriptionKey: L("error.hls.no_variant")])
                     }
-                    let (varData, _) = try await self.session.data(from: bestVariant)
+                    let varData = try await Self.fetchCheckedData(session: self.session, url: bestVariant)
                     guard !Task.isCancelled,
                           let varText = String(data: varData, encoding: .utf8) else { return }
                     mediaURL = bestVariant
@@ -509,7 +536,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                 let currentURL = self.items[idx].destinationURL
                 if currentURL.pathExtension.lowercased() != desiredExt {
                     let renamed = currentURL.deletingPathExtension().lastPathComponent + ".\(desiredExt)"
-                    let nextDest = self.uniqueDestinationURL(for: renamed)
+                    let nextDest = self.uniqueDestinationURL(for: renamed, excludingID: id)
                     self.items[idx].fileName = nextDest.lastPathComponent
                     self.items[idx].destinationPath = nextDest.path
                 }
@@ -548,7 +575,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                                sz > 0 {
                                 return (i, sz)
                             }
-                            let (data, _) = try await self.session.data(from: segURL)
+                            let data = try await Self.fetchCheckedData(session: self.session, url: segURL)
                             try Task.checkCancellation()
                             try data.write(to: outPart)
                             return (i, UInt64(data.count))
@@ -586,6 +613,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                     try writer.write(contentsOf: chunk)
                 }
                 try? fm.removeItem(at: tempFolder)
+                self.applyQuarantine(to: dest)
 
                 let finalSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? UInt64) ?? totalBytesDownloaded
                 self.items[finalIdx].progressBytes = finalSize
@@ -624,10 +652,17 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                       self.items[idx].state == .downloading else { return }
 
                 if let http = response as? HTTPURLResponse {
+                    let status = http.statusCode
+                    guard (200..<300).contains(status) else {
+                        // Some servers reject HEAD (or sign only GET); let the GET task validate the real status.
+                        self.startSingleTask(for: id, url: url)
+                        return
+                    }
+
                     if let suggested = http.suggestedFilename, !suggested.isEmpty {
                         let safe = self.sanitizeFileName(suggested)
                         if safe != self.items[idx].fileName {
-                            let dest = self.uniqueDestinationURL(for: safe)
+                            let dest = self.uniqueDestinationURL(for: safe, excludingID: id)
                             self.items[idx].fileName = dest.lastPathComponent
                             self.items[idx].destinationPath = dest.path
                         }
@@ -641,6 +676,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                     if contentLength > 0 {
                         self.items[idx].totalBytes = contentLength
                     }
+                    self.items[idx].ifRangeValidator = Self.rangeValidator(from: http)
 
                     if acceptsRanges && contentLength >= self.minSegmentedSize {
                         let count = AppSettings.shared.effectiveHTTPConnections(for: contentLength)
@@ -673,19 +709,53 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         return result
     }
 
-    private func startSegments(id: String, url: URL, segments: [HTTPDownloadSegment]) {
+    private func startSegments(id: String, url: URL, segments initialSegments: [HTTPDownloadSegment]) {
+        var segments = initialSegments
+        if let idx = items.firstIndex(where: { $0.id == id }), var stored = items[idx].segments {
+            let fm = FileManager.default
+            for i in stored.indices {
+                let partURL = segmentFileURL(for: id, segIndex: stored[i].index)
+                let size = (try? fm.attributesOfItem(atPath: partURL.path)[.size] as? UInt64) ?? 0
+                let validSize = min(size, stored[i].length)
+                if validSize != stored[i].downloaded || size != validSize {
+                    stored[i].downloaded = validSize
+                    if validSize == 0 {
+                        try? fm.removeItem(at: partURL)
+                    } else if size > validSize, let handle = try? FileHandle(forWritingTo: partURL) {
+                        try? handle.truncate(atOffset: validSize)
+                        try? handle.close()
+                    }
+                }
+            }
+            segments = stored
+            items[idx].segments = stored
+            items[idx].progressBytes = stored.reduce(0) { $0 + $1.downloaded }
+        }
+
+        let validator = items.first(where: { $0.id == id })?.ifRangeValidator
         var active: [Int: URLSessionDataTask] = [:]
         for seg in segments where !seg.isComplete {
             let rangeStart = seg.start + seg.downloaded
             let rangeEnd = seg.end
             var req = URLRequest(url: url)
             req.setValue("bytes=\(rangeStart)-\(rangeEnd)", forHTTPHeaderField: "Range")
+            if let validator, !validator.isEmpty {
+                req.setValue(validator, forHTTPHeaderField: "If-Range")
+            }
             req.timeoutInterval = 30
 
             let task = session.dataTask(with: req)
             active[seg.index] = task
             segmentTaskLookup[task.taskIdentifier] = (id, seg.index)
             task.resume()
+        }
+        if active.isEmpty {
+            if segments.allSatisfy(\.isComplete) {
+                finalizeSegmentedDownload(id: id)
+            } else {
+                failSegmentedDownload(id: id, message: L("error.http.incomplete"))
+            }
+            return
         }
         segmentTasks[id] = active
         lastBytesSample[id] = (
@@ -746,10 +816,24 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
 
     private func finalizeSegmentedDownload(id: String) {
         guard let idx = items.firstIndex(where: { $0.id == id }),
-              let segments = items[idx].segments else { return }
+              items[idx].state == .downloading,
+              let segments = items[idx].segments,
+              segments.allSatisfy(\.isComplete) else { return }
+
+        let fm = FileManager.default
+        for seg in segments {
+            closeSegmentHandle(id: id, segIndex: seg.index)
+        }
+        for seg in segments {
+            let partURL = segmentFileURL(for: id, segIndex: seg.index)
+            let size = (try? fm.attributesOfItem(atPath: partURL.path)[.size] as? UInt64) ?? 0
+            guard size == seg.length else {
+                failSegmentedDownload(id: id, message: L("error.http.incomplete"))
+                return
+            }
+        }
 
         let dest = items[idx].destinationURL
-        let fm = FileManager.default
         try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
         if fm.fileExists(atPath: dest.path) {
             try? fm.removeItem(at: dest)
@@ -760,7 +844,6 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             let out = try FileHandle(forWritingTo: dest)
             defer { try? out.close() }
             for seg in segments.sorted(by: { $0.index < $1.index }) {
-                closeSegmentHandle(id: id, segIndex: seg.index)
                 let partURL = segmentFileURL(for: id, segIndex: seg.index)
                 let reader = try FileHandle(forReadingFrom: partURL)
                 defer { try? reader.close() }
@@ -770,7 +853,9 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                     try out.write(contentsOf: chunk)
                 }
             }
+            applyQuarantine(to: dest)
             cleanupSegmentFiles(for: id)
+            segmentTasks.removeValue(forKey: id)
             let finalSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? UInt64) ?? items[idx].progressBytes
             items[idx].progressBytes = finalSize
             items[idx].totalBytes = max(items[idx].totalBytes, finalSize)
@@ -780,11 +865,112 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
             items[idx].error = nil
             save()
         } catch {
-            items[idx].state = .error
-            items[idx].error = error.localizedDescription
-            items[idx].downloadSpeed = 0
-            save()
+            try? fm.removeItem(at: dest)
+            failSegmentedDownload(id: id, message: error.localizedDescription)
         }
+    }
+
+    private func cancelSegmentTasks(for id: String) {
+        if let tasks = segmentTasks.removeValue(forKey: id) {
+            for task in tasks.values {
+                segmentTaskLookup.removeValue(forKey: task.taskIdentifier)
+                cancelledSegmentTaskIDs.insert(task.taskIdentifier)
+                task.cancel()
+            }
+        }
+        for i in 0..<maxSegmentCount {
+            closeSegmentHandle(id: id, segIndex: i)
+        }
+    }
+
+    private func failItem(id: String, message: String) {
+        guard let idx = items.firstIndex(where: { $0.id == id }),
+              items[idx].state == .downloading else { return }
+        items[idx].state = .error
+        items[idx].error = message
+        items[idx].downloadSpeed = 0
+        items[idx].etaSeconds = nil
+        save()
+    }
+
+    private func failSegmentedDownload(id: String, message: String) {
+        cancelSegmentTasks(for: id)
+        guard let idx = items.firstIndex(where: { $0.id == id }),
+              items[idx].state == .downloading else { return }
+        items[idx].state = .error
+        items[idx].error = message
+        items[idx].downloadSpeed = 0
+        items[idx].etaSeconds = nil
+        save()
+    }
+
+    private func abandonSegmentsAndStartSingle(id: String, url: URL) {
+        guard let idx = items.firstIndex(where: { $0.id == id }),
+              items[idx].state == .downloading else { return }
+        cancelSegmentTasks(for: id)
+        cleanupSegmentFiles(for: id)
+        items[idx].segments = nil
+        items[idx].ifRangeValidator = nil
+        items[idx].progressBytes = 0
+        items[idx].totalBytes = 0
+        items[idx].error = nil
+        save()
+        startSingleTask(for: id, url: url)
+    }
+
+    private func applyQuarantine(to url: URL) {
+        let stamp = String(Int(Date().timeIntervalSince1970), radix: 16)
+        let value = "0081;\(stamp);Sift;\(UUID().uuidString)"
+        url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return }
+            value.withCString { valuePtr in
+                _ = setxattr(path, "com.apple.quarantine", UnsafeRawPointer(valuePtr), strlen(valuePtr), 0, 0)
+            }
+        }
+    }
+
+    private nonisolated static func fetchCheckedData(session: URLSession, url: URL) async throws -> Data {
+        let (data, response) = try await session.data(from: url)
+        try Task.checkCancellation()
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw NSError(domain: "SiftHTTP", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: L("error.http.status", Int(http.statusCode))])
+        }
+        return data
+    }
+
+    private nonisolated static func parseContentRange(_ header: String) -> (start: UInt64, end: UInt64, total: UInt64?)? {
+        let trimmed = header.trimmingCharacters(in: .whitespaces)
+        guard trimmed.lowercased().hasPrefix("bytes ") else { return nil }
+        let body = trimmed.dropFirst(6).trimmingCharacters(in: .whitespaces)
+        let parts = body.split(separator: "/", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count == 2 else { return nil }
+        let bounds = parts[0].split(separator: "-", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard bounds.count == 2,
+              let start = UInt64(bounds[0]),
+              let end = UInt64(bounds[1]),
+              end >= start else { return nil }
+        let total: UInt64?
+        if parts[1] == "*" {
+            total = nil
+        } else if let parsed = UInt64(parts[1]), parsed > 0, end < parsed {
+            total = parsed
+        } else {
+            return nil
+        }
+        return (start, end, total)
+    }
+
+    private nonisolated static func rangeValidator(from http: HTTPURLResponse) -> String? {
+        if let etag = http.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: .whitespaces),
+           !etag.isEmpty,
+           !etag.uppercased().hasPrefix("W/") {
+            return etag
+        }
+        if let lastModified = http.value(forHTTPHeaderField: "Last-Modified")?.trimmingCharacters(in: .whitespaces),
+           !lastModified.isEmpty {
+            return lastModified
+        }
+        return nil
     }
 
     private func updateSpeeds() {
@@ -813,23 +999,32 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         }
     }
 
-    private func uniqueDestinationURL(for fileName: String) -> URL {
-        let dir = AppSettings.shared.resolvedDownloadDir
+    private func uniqueDestinationURL(for fileName: String, excludingID: String? = nil) -> URL {
+        let dir = AppSettings.shared.resolvedDownloadDir.standardizedFileURL
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let fm = FileManager.default
+        let reserved = Set(items.compactMap { item -> String? in
+            guard item.id != excludingID else { return nil }
+            return URL(fileURLWithPath: item.destinationPath).standardizedFileURL.path
+        })
+        func isTaken(_ url: URL) -> Bool {
+            fm.fileExists(atPath: url.path) || reserved.contains(url.standardizedFileURL.path)
+        }
         let baseURL = dir.appendingPathComponent(fileName)
-        guard fm.fileExists(atPath: baseURL.path) else { return baseURL }
+        guard isTaken(baseURL) else { return baseURL }
 
         let stem = baseURL.deletingPathExtension().lastPathComponent
         let ext = baseURL.pathExtension
         for n in 2...999 {
             let candidateName = ext.isEmpty ? "\(stem) (\(n))" : "\(stem) (\(n)).\(ext)"
             let candidate = dir.appendingPathComponent(candidateName)
-            if !fm.fileExists(atPath: candidate.path) {
+            if !isTaken(candidate) {
                 return candidate
             }
         }
-        return baseURL
+        let suffix = UUID().uuidString.prefix(8)
+        let uniqueName = ext.isEmpty ? "\(stem) (\(suffix))" : "\(stem) (\(suffix)).\(ext)"
+        return dir.appendingPathComponent(uniqueName)
     }
 
     private func sanitizeFileName(_ name: String) -> String {
@@ -865,19 +1060,103 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
 extension HTTPDownloadManager: URLSessionDownloadDelegate, URLSessionDataDelegate {
     // MARK: Segmented Data Tasks
 
+    nonisolated func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        MainActor.assumeIsolated {
+            let taskID = dataTask.taskIdentifier
+            if self.cancelledSegmentTaskIDs.contains(taskID) {
+                completionHandler(.cancel)
+                return
+            }
+            guard let info = self.segmentTaskLookup[taskID] else {
+                completionHandler(.allow)
+                return
+            }
+            guard self.items.first(where: { $0.id == info.id })?.state == .downloading,
+                  let idx = self.items.firstIndex(where: { $0.id == info.id }),
+                  let segments = self.items[idx].segments,
+                  info.segIndex < segments.count,
+                  let http = response as? HTTPURLResponse else {
+                completionHandler(.cancel)
+                return
+            }
+            let seg = segments[info.segIndex]
+            let expectedStart = seg.start + seg.downloaded
+            let requestURL = dataTask.originalRequest?.url ?? self.items[idx].sourceURL
+            let status = http.statusCode
+
+            if status == 200 || status == 416 {
+                // If-Range mismatch or range not satisfiable: discard partial data and fetch fresh.
+                completionHandler(.cancel)
+                if let requestURL {
+                    self.abandonSegmentsAndStartSingle(id: info.id, url: requestURL)
+                } else {
+                    self.failSegmentedDownload(id: info.id, message: L("error.http.status", Int(status)))
+                }
+                return
+            }
+
+            guard status == 206 else {
+                completionHandler(.cancel)
+                self.failSegmentedDownload(id: info.id, message: L("error.http.status", Int(status)))
+                return
+            }
+
+            let contentRange = http.value(forHTTPHeaderField: "Content-Range") ?? ""
+            let remaining = seg.length - min(seg.downloaded, seg.length)
+            let lengthOK = http.expectedContentLength < 0 || UInt64(http.expectedContentLength) <= remaining
+            guard let parsed = Self.parseContentRange(contentRange),
+                  parsed.start == expectedStart,
+                  parsed.end >= parsed.start,
+                  parsed.end <= seg.end,
+                  let total = parsed.total,
+                  total == self.items[idx].totalBytes,
+                  lengthOK else {
+                completionHandler(.cancel)
+                self.failSegmentedDownload(id: info.id, message: L("error.http.bad_response"))
+                return
+            }
+            if self.items[idx].ifRangeValidator == nil {
+                self.items[idx].ifRangeValidator = Self.rangeValidator(from: http)
+            }
+            completionHandler(.allow)
+        }
+    }
+
     nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let taskID = dataTask.taskIdentifier
-        Task { @MainActor in
+        MainActor.assumeIsolated {
+            let taskID = dataTask.taskIdentifier
+            guard !self.cancelledSegmentTaskIDs.contains(taskID), !data.isEmpty else { return }
             guard let info = self.segmentTaskLookup[taskID],
                   let idx = self.items.firstIndex(where: { $0.id == info.id }),
+                  self.items[idx].state == .downloading,
                   var segments = self.items[idx].segments,
                   info.segIndex < segments.count else { return }
 
-            let append = segments[info.segIndex].downloaded > 0
-            guard let handle = self.handleForSegment(id: info.id, segIndex: info.segIndex, append: append) else {
+            let seg = segments[info.segIndex]
+            guard seg.downloaded < seg.length,
+                  UInt64(data.count) <= seg.length - seg.downloaded else {
+                dataTask.cancel()
+                self.failSegmentedDownload(id: info.id, message: L("error.http.bad_response"))
                 return
             }
-            try? handle.write(contentsOf: data)
+            let append = seg.downloaded > 0
+            guard let handle = self.handleForSegment(id: info.id, segIndex: info.segIndex, append: append) else {
+                dataTask.cancel()
+                self.failSegmentedDownload(id: info.id, message: L("error.http.incomplete"))
+                return
+            }
+            do {
+                try handle.write(contentsOf: data)
+            } catch {
+                dataTask.cancel()
+                self.failSegmentedDownload(id: info.id, message: error.localizedDescription)
+                return
+            }
             segments[info.segIndex].downloaded += UInt64(data.count)
             self.items[idx].segments = segments
             self.items[idx].progressBytes = segments.reduce(0) { $0 + $1.downloaded }
@@ -895,9 +1174,10 @@ extension HTTPDownloadManager: URLSessionDownloadDelegate, URLSessionDataDelegat
     ) {
         let taskID = downloadTask.taskIdentifier
         let suggested = downloadTask.response?.suggestedFilename
-        Task { @MainActor in
+        MainActor.assumeIsolated {
             guard let id = self.downloadTaskToID[taskID],
-                  let idx = self.items.firstIndex(where: { $0.id == id }) else { return }
+                  let idx = self.items.firstIndex(where: { $0.id == id }),
+                  self.items[idx].state == .downloading else { return }
             self.items[idx].progressBytes = UInt64(max(0, totalBytesWritten))
             if totalBytesExpectedToWrite > 0 {
                 self.items[idx].totalBytes = UInt64(totalBytesExpectedToWrite)
@@ -905,7 +1185,7 @@ extension HTTPDownloadManager: URLSessionDownloadDelegate, URLSessionDataDelegat
             if let suggested, !suggested.isEmpty, self.items[idx].progressBytes == UInt64(max(0, bytesWritten)) {
                 let safe = self.sanitizeFileName(suggested)
                 if safe != self.items[idx].fileName {
-                    let dest = self.uniqueDestinationURL(for: safe)
+                    let dest = self.uniqueDestinationURL(for: safe, excludingID: id)
                     self.items[idx].fileName = dest.lastPathComponent
                     self.items[idx].destinationPath = dest.path
                 }
@@ -919,29 +1199,28 @@ extension HTTPDownloadManager: URLSessionDownloadDelegate, URLSessionDataDelegat
         didFinishDownloadingTo location: URL
     ) {
         let taskID = downloadTask.taskIdentifier
-        let tempCopy = FileManager.default.temporaryDirectory.appendingPathComponent("sift-\(UUID().uuidString)")
-        try? FileManager.default.moveItem(at: location, to: tempCopy)
-
-        Task { @MainActor in
-            guard let id = self.downloadTaskToID.removeValue(forKey: taskID) else {
-                try? FileManager.default.removeItem(at: tempCopy)
-                return
-            }
+        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode
+        MainActor.assumeIsolated {
+            guard let id = self.downloadTaskToID.removeValue(forKey: taskID) else { return }
             self.downloadTasks.removeValue(forKey: id)
-            guard let idx = self.items.firstIndex(where: { $0.id == id }) else {
-                try? FileManager.default.removeItem(at: tempCopy)
+            guard let idx = self.items.firstIndex(where: { $0.id == id }),
+                  self.items[idx].state == .downloading else { return }
+
+            if let status, !(200..<300).contains(status) {
+                self.failItem(id: id, message: L("error.http.status", Int(status)))
                 return
             }
 
+            let fm = FileManager.default
             let dest = self.items[idx].destinationURL
-            try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: dest.path) {
-                try? FileManager.default.removeItem(at: dest)
+            try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: dest.path) {
+                try? fm.removeItem(at: dest)
             }
             do {
-                try FileManager.default.moveItem(at: tempCopy, to: dest)
-                let finalSize = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? UInt64)
-                    ?? self.items[idx].progressBytes
+                try fm.moveItem(at: location, to: dest)
+                self.applyQuarantine(to: dest)
+                let finalSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? UInt64) ?? self.items[idx].progressBytes
                 self.items[idx].progressBytes = finalSize
                 self.items[idx].totalBytes = max(self.items[idx].totalBytes, finalSize)
                 self.items[idx].state = .completed
@@ -950,11 +1229,7 @@ extension HTTPDownloadManager: URLSessionDownloadDelegate, URLSessionDataDelegat
                 self.items[idx].error = nil
                 self.save()
             } catch {
-                try? FileManager.default.removeItem(at: tempCopy)
-                self.items[idx].state = .error
-                self.items[idx].error = error.localizedDescription
-                self.items[idx].downloadSpeed = 0
-                self.save()
+                self.failItem(id: id, message: error.localizedDescription)
             }
         }
     }
@@ -965,25 +1240,37 @@ extension HTTPDownloadManager: URLSessionDownloadDelegate, URLSessionDataDelegat
         didCompleteWithError error: Error?
     ) {
         let taskID = task.taskIdentifier
-        Task { @MainActor in
+        MainActor.assumeIsolated {
+            if self.cancelledSegmentTaskIDs.remove(taskID) != nil {
+                return
+            }
+
             // Handle segmented data task completion
             if let info = self.segmentTaskLookup.removeValue(forKey: taskID) {
                 self.closeSegmentHandle(id: info.id, segIndex: info.segIndex)
-                self.segmentTasks[info.id]?.removeValue(forKey: info.segIndex)
+                if var tasks = self.segmentTasks[info.id] {
+                    tasks.removeValue(forKey: info.segIndex)
+                    if tasks.isEmpty {
+                        self.segmentTasks.removeValue(forKey: info.id)
+                    } else {
+                        self.segmentTasks[info.id] = tasks
+                    }
+                }
                 if let error {
                     let nsError = error as NSError
                     if nsError.code == NSURLErrorCancelled { return }
-                    if let idx = self.items.firstIndex(where: { $0.id == info.id }) {
-                        self.items[idx].state = .error
-                        self.items[idx].error = error.localizedDescription
-                        self.items[idx].downloadSpeed = 0
-                        self.save()
-                    }
+                    self.failSegmentedDownload(id: info.id, message: error.localizedDescription)
                     return
                 }
-                if let idx = self.items.firstIndex(where: { $0.id == info.id }),
-                   let segments = self.items[idx].segments,
-                   segments.allSatisfy(\.isComplete) {
+                guard let idx = self.items.firstIndex(where: { $0.id == info.id }),
+                      self.items[idx].state == .downloading,
+                      let segments = self.items[idx].segments,
+                      info.segIndex < segments.count else { return }
+                if !segments[info.segIndex].isComplete {
+                    self.failSegmentedDownload(id: info.id, message: L("error.http.incomplete"))
+                    return
+                }
+                if segments.allSatisfy(\.isComplete) {
                     self.finalizeSegmentedDownload(id: info.id)
                 } else {
                     self.save()
@@ -997,7 +1284,8 @@ extension HTTPDownloadManager: URLSessionDownloadDelegate, URLSessionDataDelegat
             if nsError.code == NSURLErrorCancelled { return }
             guard let id = self.downloadTaskToID.removeValue(forKey: taskID) else { return }
             self.downloadTasks.removeValue(forKey: id)
-            guard let idx = self.items.firstIndex(where: { $0.id == id }) else { return }
+            guard let idx = self.items.firstIndex(where: { $0.id == id }),
+                  self.items[idx].state == .downloading else { return }
             if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
                 self.resumeDataMap[id] = data
                 try? data.write(to: self.resumeFileURL(for: id))
