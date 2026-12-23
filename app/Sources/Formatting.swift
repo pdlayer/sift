@@ -39,11 +39,11 @@ func describeError(_ error: Error) -> String {
 }
 
 func formatUptime(_ seconds: UInt64) -> String {
-    guard seconds > 0 else { return "0 s" }
+    guard seconds > 0 else { return String(format: L("unit.seconds_format"), 0) }
     let formatter = DateComponentsFormatter()
     formatter.allowedUnits = [.day, .hour, .minute, .second]
     formatter.unitsStyle = .abbreviated
     formatter.maximumUnitCount = 2
     formatter.zeroFormattingBehavior = .dropAll
-    return formatter.string(from: TimeInterval(seconds)) ?? "\(seconds) s"
+    return formatter.string(from: TimeInterval(seconds)) ?? String(format: L("unit.seconds_format"), Int(seconds))
 }

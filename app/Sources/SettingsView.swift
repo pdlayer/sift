@@ -40,7 +40,7 @@ private struct GeneralSettingsTab: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("Папка загрузок") {
+                Section(L("settings.downloads.title")) {
                     HStack(spacing: 10) {
                         Image(systemName: "folder")
                             .foregroundStyle(.secondary)
@@ -51,36 +51,36 @@ private struct GeneralSettingsTab: View {
                             .textSelection(.enabled)
                         Spacer()
                         if !settings.customDownloadDir.isEmpty {
-                            Button("Сбросить") {
+                            Button(L("settings.downloads.reset")) {
                                 settings.customDownloadDir = ""
                             }
                             .buttonStyle(.link)
                         }
-                        Button("Выбрать…") {
+                        Button(L("settings.downloads.choose")) {
                             chooseDownloadFolder()
                         }
                     }
                 }
 
-                Section("YouTube") {
+                Section(L("settings.youtube.title")) {
                     HStack(spacing: 10) {
                         Image(systemName: ytAuth.isSignedIn ? "checkmark.circle.fill" : "person.crop.circle")
                             .foregroundStyle(ytAuth.isSignedIn ? Color.green : Color.secondary)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(ytAuth.isSignedIn ? "Аккаунт подключён" : "Вход не выполнен")
+                            Text(ytAuth.isSignedIn ? L("settings.youtube.connected") : L("settings.youtube.signed_out"))
                                 .font(.callout.weight(.medium))
-                            Text("Локальные cookies в системном WebKit — нужны для длинных видео YouTube.")
+                            Text(L("settings.youtube.cookies_desc"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                         if ytAuth.isSignedIn {
-                            Button("Выйти") {
+                            Button(L("settings.youtube.sign_out")) {
                                 Task { await ytAuth.signOut() }
                             }
                             .buttonStyle(.link)
                         }
-                        Button(ytAuth.isSignedIn ? "Обновить" : "Войти…") {
+                        Button(ytAuth.isSignedIn ? L("settings.youtube.refresh") : L("settings.youtube.sign_in")) {
                             showYTLogin = true
                         }
                     }
@@ -106,23 +106,23 @@ private struct GeneralSettingsTab: View {
                 }
 
                 if !settings.useAutoProfile {
-                    Section("HTTP-загрузки") {
-                        Picker("Параллельные потоки", selection: $settings.httpConnections) {
-                            Text("Авто (по профайлеру)").tag(0)
-                            Text("1 поток").tag(1)
-                            Text("2 потока").tag(2)
-                            Text("4 потока").tag(4)
-                            Text("6 потоков").tag(6)
-                            Text("8 потоков").tag(8)
+                    Section(L("settings.http.title")) {
+                        Picker(L("settings.http.threads"), selection: $settings.httpConnections) {
+                            Text(L("settings.http.threads_auto")).tag(0)
+                            Text(L("settings.http.threads_1")).tag(1)
+                            Text(L("settings.http.threads_2")).tag(2)
+                            Text(L("settings.http.threads_4")).tag(4)
+                            Text(L("settings.http.threads_6")).tag(6)
+                            Text(L("settings.http.threads_8")).tag(8)
                         }
                     }
 
                     Section {
                         LabeledContent(L("settings.speed.download")) {
-                            NumberUnitField(value: $settings.downloadLimitKBps, unit: "KB/s")
+                            NumberUnitField(value: $settings.downloadLimitKBps, unit: L("unit.kbps"))
                         }
                         LabeledContent(L("settings.speed.upload")) {
-                            NumberUnitField(value: $settings.uploadLimitKBps, unit: "KB/s")
+                            NumberUnitField(value: $settings.uploadLimitKBps, unit: L("unit.kbps"))
                         }
                     } header: {
                         Text(L("settings.speed.title"))
@@ -215,7 +215,7 @@ private struct DiagnosticsTab: View {
         if let d = store.diagnostics {
             VStack(spacing: 0) {
                 Form {
-                    Section("Что сейчас происходит") {
+                    Section(L("diag.happening.title")) {
                         ForEach(healthHints(d), id: \.title) { hint in
                             HStack(alignment: .top, spacing: 10) {
                                 Image(systemName: hint.icon)
@@ -248,7 +248,7 @@ private struct DiagnosticsTab: View {
                         )
                         DiagRow(label: L("diag.uptime"), value: formatUptime(d.uptimeSeconds))
                         DiagRow(label: L("diag.torrents"), value: "\(store.torrents.count)")
-                        DiagRow(label: "HTTP-потоки", value: settings.httpConnectionsSummary)
+                        DiagRow(label: L("diag.http_threads"), value: settings.httpConnectionsSummary)
                     }
 
                     Section(L("diag.profile")) {
@@ -273,7 +273,7 @@ private struct DiagnosticsTab: View {
                     Button {
                         AppLog.revealInFinder()
                     } label: {
-                        Label("Открыть лог", systemImage: "doc.text.magnifyingglass")
+                        Label(L("diag.open_log"), systemImage: "doc.text.magnifyingglass")
                     }
                     .glassButton()
                     Spacer()
@@ -319,22 +319,22 @@ private struct DiagnosticsTab: View {
             hints.append(HealthHint(
                 icon: "checkmark.shield.fill",
                 color: .green,
-                title: "Файрвол macOS выключен",
-                detail: "Входящие подключения не блокируются системой — автопрофиль открывает порт и UPnP автоматически."
+                title: L("diag.firewall.off.title"),
+                detail: L("diag.firewall.off.detail")
             ))
         case .enabledAllowed:
             hints.append(HealthHint(
                 icon: "checkmark.shield.fill",
                 color: .green,
-                title: "Файрвол macOS включён (Sift разрешён)",
-                detail: "Входящие соединения для Sift разрешены."
+                title: L("diag.firewall.allowed.title"),
+                detail: L("diag.firewall.allowed.detail")
             ))
         case .enabledBlocked:
             hints.append(HealthHint(
                 icon: "exclamationmark.shield.fill",
                 color: .orange,
-                title: "Файрвол macOS блокирует входящие",
-                detail: "Разреши Sift в Системные настройки → Сеть → Брандмауэр, чтобы пиры могли подключаться напрямую."
+                title: L("diag.firewall.blocked.title"),
+                detail: L("diag.firewall.blocked.detail")
             ))
         case .unknown:
             break
@@ -344,15 +344,15 @@ private struct DiagnosticsTab: View {
             hints.append(HealthHint(
                 icon: "info.circle.fill",
                 color: .orange,
-                title: "Входящие подключения выключены",
-                detail: "Пиры не могут подключаться напрямую, их может быть меньше. Можно включить в «Основные»."
+                title: L("diag.incoming.off.title"),
+                detail: L("diag.incoming.off.detail")
             ))
         } else {
             hints.append(HealthHint(
                 icon: "checkmark.circle.fill",
                 color: .green,
-                title: "Порт \(d.listenPort!) открыт для входящих",
-                detail: "Пиры могут подключаться к тебе напрямую."
+                title: String(format: L("diag.incoming.port.title"), Int(d.listenPort!)),
+                detail: L("diag.incoming.port.detail")
             ))
         }
 
@@ -361,23 +361,23 @@ private struct DiagnosticsTab: View {
                 hints.append(HealthHint(
                     icon: "clock.fill",
                     color: .orange,
-                    title: "DHT ещё ищет узлы",
-                    detail: "Подожди минуту — если узлов всё ещё 0, сеть или роутер могут резать UDP."
+                    title: L("diag.dht.searching.title"),
+                    detail: L("diag.dht.searching.detail")
                 ))
             } else {
                 hints.append(HealthHint(
                     icon: "checkmark.circle.fill",
                     color: .green,
-                    title: "DHT работает (\(LPlural("plural.dht_nodes", Int(d.dhtNodes))))",
-                    detail: "Пиров можно находить даже без трекеров."
+                    title: String(format: L("diag.dht.working.title"), LPlural("plural.dht_nodes", Int(d.dhtNodes))),
+                    detail: L("diag.dht.working.detail")
                 ))
             }
         } else {
             hints.append(HealthHint(
                 icon: "exclamationmark.triangle.fill",
                 color: .orange,
-                title: "DHT выключен",
-                detail: "Magnet-ссылки без живых трекеров могут не запуститься."
+                title: L("diag.dht.off.title"),
+                detail: L("diag.dht.off.detail")
             ))
         }
 
@@ -385,8 +385,8 @@ private struct DiagnosticsTab: View {
             hints.append(HealthHint(
                 icon: "speedometer",
                 color: .accentColor,
-                title: "Ограничение скачивания: \(dl) KB/s",
-                detail: "Если качает медленно — проверь лимит в «Основные» или автопрофиль."
+                title: String(format: L("diag.limit.title"), Int(dl)),
+                detail: L("diag.limit.detail")
             ))
         }
 
@@ -394,8 +394,8 @@ private struct DiagnosticsTab: View {
             hints.append(HealthHint(
                 icon: "checkmark.circle.fill",
                 color: .green,
-                title: "Всё выглядит нормально",
-                detail: "Движок работает штатно."
+                title: L("diag.ok.title"),
+                detail: L("diag.ok.detail")
             ))
         }
         return hints

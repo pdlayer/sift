@@ -123,11 +123,11 @@ struct TorrentDetailsSheet: View {
     }
 
     private var peersTabTitle: String {
-        livePeerCount > 0 ? "Пиры (\(livePeerCount)/\(peers.count))" : "Пиры (\(peers.count))"
+        livePeerCount > 0 ? String(format: L("details.peers_live"), Int(livePeerCount), Int(peers.count)) : String(format: L("details.peers_count"), Int(peers.count))
     }
 
     private var trackersTabTitle: String {
-        "Трекеры (\(details?.trackers.count ?? 0))"
+        String(format: L("details.trackers_count"), Int(details?.trackers.count ?? 0))
     }
 
     @ViewBuilder
@@ -190,7 +190,7 @@ struct TorrentDetailsSheet: View {
 
                 Text("·").foregroundStyle(.tertiary)
 
-                Button("Инверт") {
+                Button(L("details.invert")) {
                     for idx in visibleIndices {
                         if selected.contains(idx) {
                             selected.remove(idx)
@@ -232,9 +232,9 @@ struct TorrentDetailsSheet: View {
 
             if peers.isEmpty {
                 ContentUnavailableView(
-                    "Нет активных пиров",
+                    L("details.no_peers.title"),
                     systemImage: "network.slash",
-                    description: Text("Когда движок подключится к пирам, они появятся на карте и в списке ниже.")
+                    description: Text(L("details.no_peers.desc"))
                 )
                 .frame(maxHeight: .infinity)
             } else {
@@ -303,9 +303,9 @@ struct TorrentDetailsSheet: View {
         Group {
             if details.trackers.isEmpty {
                 ContentUnavailableView(
-                    "Нет трекеров",
+                    L("details.no_trackers.title"),
                     systemImage: "antenna.radiowaves.left.and.right.slash",
-                    description: Text("Этот торрент работает через DHT и локальный поиск пиров.")
+                    description: Text(L("details.no_trackers.desc"))
                 )
             } else {
                 List(details.trackers, id: \.self) { url in
@@ -343,15 +343,25 @@ struct TorrentDetailsSheet: View {
                     .monospacedDigit()
             } else if tab == .peers {
                 HStack(spacing: 12) {
-                    Label("от пира к тебе", systemImage: "arrow.down.left.circle.fill")
+                    Label(L("details.legend.peer_to_you"), systemImage: "arrow.down.left.circle.fill")
                         .foregroundStyle(Color.accentColor)
-                    Label("от тебя к пиру", systemImage: "arrow.up.right.circle.fill")
+                    Label(L("details.legend.you_to_peer"), systemImage: "arrow.up.right.circle.fill")
                         .foregroundStyle(.green)
                 }
                 .font(.caption2)
                 .imageScale(.small)
             }
             Spacer()
+            if !startOnApply {
+                Button {
+                    store.recheck(torrent)
+                    dismiss()
+                } label: {
+                    Label(L("action.recheck"), systemImage: "checkmark.shield")
+                }
+                .glassButton()
+                .disabled(torrent.state == .initializing)
+            }
             Button(startOnApply ? L("confirm.delete.cancel") : L("details.close")) {
                 if startOnApply {
                     // Never delete files on disk when cancelling an add flow.
@@ -362,7 +372,7 @@ struct TorrentDetailsSheet: View {
             .keyboardShortcut(.cancelAction)
             .glassButton()
             if tab == .files {
-                Button(startOnApply ? "Скачать" : L("details.apply")) {
+                Button(startOnApply ? L("details.download") : L("details.apply")) {
                     store.setIncludedFiles(torrent, indices: selected.sorted(), resumeAfter: startOnApply)
                     dismiss()
                 }
@@ -383,7 +393,13 @@ struct TorrentDetailsSheet: View {
                 return
             }
             details = loaded
-            selected = Set(loaded.files.filter(\.included).map(\.index))
+            // Newly added torrents/magnets start with only_files = [] to avoid pre-creating
+            // files on disk; pre-check everything in the UI so the user unchecks unwanted files.
+            if startOnApply && loaded.files.allSatisfy({ !$0.included }) {
+                selected = Set(loaded.files.map(\.index))
+            } else {
+                selected = Set(loaded.files.filter(\.included).map(\.index))
+            }
         }
     }
 
@@ -512,7 +528,7 @@ private struct FileRow: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
-                .help("Quick Look")
+                .help(L("action.quick_look"))
             }
         }
         .padding(.vertical, 2)

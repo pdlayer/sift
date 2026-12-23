@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>plural.dht_nodes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@nodes@</string>
+		<key>nodes</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d вузол</string>
+			<key>few</key>
+			<string>%d вузли</string>
+			<key>many</key>
+			<string>%d вузлів</string>
+			<key>other</key>
+			<string>%d вузла</string>
+		</dict>
+	</dict>
+	<key>plural.files</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@files@</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d файл</string>
+			<key>few</key>
+			<string>%d файли</string>
+			<key>many</key>
+			<string>%d файлів</string>
+			<key>other</key>
+			<string>%d файла</string>
+		</dict>
+	</dict>
+	<key>plural.peers</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@peers@</string>
+		<key>peers</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d пір</string>
+			<key>few</key>
+			<string>%d піри</string>
+			<key>many</key>
+			<string>%d пірів</string>
+			<key>other</key>
+			<string>%d піра</string>
+		</dict>
+	</dict>
+	<key>plural.trackers</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@trackers@</string>
+		<key>trackers</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d трекер</string>
+			<key>few</key>
+			<string>%d трекери</string>
+			<key>many</key>
+			<string>%d трекерів</string>
+			<key>other</key>
+			<string>%d трекера</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

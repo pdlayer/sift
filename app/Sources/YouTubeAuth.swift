@@ -118,14 +118,14 @@ struct YouTubeLoginSheet: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Вход в YouTube")
+                    Text(L("youtube.login.title"))
                         .font(.headline)
-                    Text("Cookies шифруются и хранятся в связке ключей macOS (Keychain).")
+                    Text(L("youtube.login.subtitle"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Готово") {
+                Button(L("youtube.login.done")) {
                     Task {
                         await auth.refreshCookies()
                         dismiss()

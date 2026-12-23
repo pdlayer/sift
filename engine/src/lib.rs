@@ -206,9 +206,13 @@ impl Engine {
         if is_v2_only_magnet(&uri) {
             return Err(EngineError::UnsupportedV2Only);
         }
+        // Start with no files selected so metadata resolves without pre-allocating
+        // or downloading unwanted files before the user confirms the file selection.
+        let mut opts = default_add_options();
+        opts.only_files = Some(Vec::new());
         let resp = self
             .rt
-            .block_on(async { self.api.api_add_torrent(AddTorrent::from_url(uri), Some(default_add_options())).await })
+            .block_on(async { self.api.api_add_torrent(AddTorrent::from_url(uri), Some(opts)).await })
             .map_err(EngineError::new)?;
         resp.id
             .map(|id| id as u64)
@@ -228,6 +232,7 @@ impl Engine {
         }
         let mut opts = default_add_options();
         opts.paused = true;
+        opts.only_files = Some(Vec::new());
         let resp = self
             .rt
             .block_on(async { self.api.api_add_torrent(AddTorrent::from_bytes(bytes), Some(opts)).await })
@@ -249,6 +254,105 @@ impl Engine {
             .block_on(self.api.api_torrent_action_start(id_index(id)?))
             .map(|_| ())
             .map_err(EngineError::new)
+    }
+
+    pub fn recheck(&self, id: u64) -> Result<u64, EngineError> {
+        let idx = id_index(id)?;
+        let handle = self.api.mgr_handle(idx.clone()).map_err(EngineError::new)?;
+        let details = self.api.api_torrent_details(idx.clone()).map_err(EngineError::new)?;
+        let was_paused = self
+            .api
+            .api_stats_v1(idx.clone())
+            .map(|s| matches!(s.state, TorrentStatsState::Paused))
+            .unwrap_or(false);
+
+        let info_hash = details.info_hash.clone();
+        let output_folder = details.output_folder.clone();
+        let file_names: Vec<String> = details
+            .files
+            .as_ref()
+            .map(|fs| fs.iter().map(|f| f.name.clone()).collect())
+            .unwrap_or_default();
+        let included_indices: Vec<usize> = details
+            .files
+            .as_ref()
+            .map(|fs| {
+                fs.iter()
+                    .enumerate()
+                    .filter(|(_, f)| f.included)
+                    .map(|(i, _)| i)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        // Pull raw .torrent bytes from live metadata, falling back to persisted state file.
+        let mut torrent_bytes = handle
+            .metadata
+            .load()
+            .as_ref()
+            .map(|m| m.torrent_bytes.to_vec())
+            .unwrap_or_default();
+        if torrent_bytes.is_empty() {
+            let fallback = PathBuf::from(&self.config.state_dir).join(format!("{info_hash}.torrent"));
+            torrent_bytes = std::fs::read(&fallback).map_err(|e| {
+                EngineError::new(format!("Could not read torrent metadata for recheck: {e}"))
+            })?;
+        }
+        if torrent_bytes.is_empty() {
+            return Err(EngineError::new("Torrent metadata is not available yet"));
+        }
+
+        let included_set: HashSet<usize> = included_indices.iter().copied().collect();
+
+        self.rt.block_on(async {
+            // forget() clears cached fastresume .bitv without touching files on disk.
+            self.api
+                .api_torrent_action_forget(idx)
+                .await
+                .map_err(EngineError::new)?;
+
+            let opts = AddTorrentOptions {
+                overwrite: true,
+                paused: was_paused,
+                output_folder: Some(output_folder.clone()),
+                only_files: Some(included_indices),
+                ..Default::default()
+            };
+            let resp = self
+                .api
+                .api_add_torrent(AddTorrent::from_bytes(torrent_bytes), Some(opts))
+                .await
+                .map_err(EngineError::new)?;
+            let new_id = resp
+                .id
+                .ok_or_else(|| EngineError::new("rechecked torrent added without id"))?;
+
+            // Clean up any 0-byte excluded files created by init() once hashing finishes,
+            // without blocking the engine queue on large torrents.
+            let api = self.api.clone();
+            self.rt.spawn(async move {
+                for _ in 0..600 {
+                    let list = api.api_torrent_list_ext(ApiTorrentListOpts { with_stats: true });
+                    let initializing = list.torrents.iter().any(|t| {
+                        t.id == Some(new_id)
+                            && matches!(
+                                t.stats.as_ref().map(|s| &s.state),
+                                Some(TorrentStatsState::Initializing { .. })
+                            )
+                    });
+                    if !initializing {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+                remove_excluded_files(
+                    std::path::Path::new(&output_folder),
+                    &file_names,
+                    &included_set,
+                );
+            });
+            Ok(new_id as u64)
+        })
     }
 
     pub fn delete(&self, id: u64, delete_files: bool) -> Result<(), EngineError> {
@@ -365,10 +469,22 @@ impl Engine {
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                 }
-                self.api
+                let details = self.api.api_torrent_details(idx.clone()).ok();
+                let res = self
+                    .api
                     .api_torrent_action_update_only_files(idx, &set)
-                    .await
-                    .map(|_| ())
+                    .await;
+                // librqbit creates all files on disk during init() and update_only_files()
+                // does not remove excluded ones, so unlink unchecked files ourselves.
+                if res.is_ok() {
+                    if let Some(d) = details {
+                        if let Some(files) = d.files {
+                            let names: Vec<String> = files.into_iter().map(|f| f.name).collect();
+                            remove_excluded_files(std::path::Path::new(&d.output_folder), &names, &set);
+                        }
+                    }
+                }
+                res.map(|_| ())
             })
             .map_err(EngineError::new)
     }
@@ -413,6 +529,44 @@ impl Engine {
             .block_on(async { self.api.api_add_torrent(add, opts).await })
             .map(|_| ())
             .map_err(EngineError::new)
+    }
+}
+
+fn remove_excluded_files(
+    output_folder: &std::path::Path,
+    file_names: &[String],
+    included: &HashSet<usize>,
+) {
+    use std::path::{Component, Path};
+
+    for (idx, name) in file_names.iter().enumerate() {
+        if included.contains(&idx) {
+            continue;
+        }
+        let rel = Path::new(name);
+        if rel.is_absolute()
+            || !rel.components().all(|c| matches!(c, Component::Normal(_)))
+        {
+            continue;
+        }
+        let full = output_folder.join(rel);
+        if std::fs::symlink_metadata(&full)
+            .map(|m| m.is_file() || m.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            let _ = std::fs::remove_file(&full);
+        }
+        // Remove empty parent subdirectories left inside output_folder.
+        let mut dir = full.parent();
+        while let Some(current) = dir {
+            if current == output_folder || !current.starts_with(output_folder) {
+                break;
+            }
+            if std::fs::remove_dir(current).is_err() {
+                break;
+            }
+            dir = current.parent();
+        }
     }
 }
 
@@ -569,5 +723,32 @@ mod tests {
         assert!(!is_v2_only_torrent(hybrid));
 
         assert!(!is_v2_only_torrent(b"not bencode"));
+    }
+
+    #[test]
+    fn removes_only_excluded_files_and_empty_dirs() {
+        let base = std::env::temp_dir().join(format!("sift-test-excl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("keep_dir")).unwrap();
+        std::fs::create_dir_all(base.join("drop_dir/nested")).unwrap();
+        let keep = base.join("keep_dir/movie.mkv");
+        let drop_file = base.join("drop_dir/nested/sample.mkv");
+        std::fs::write(&keep, b"keep").unwrap();
+        std::fs::write(&drop_file, b"drop").unwrap();
+
+        let names = vec![
+            "keep_dir/movie.mkv".to_string(),
+            "drop_dir/nested/sample.mkv".to_string(),
+            "../outside.txt".to_string(),
+        ];
+        let included: HashSet<usize> = [0].into_iter().collect();
+        remove_excluded_files(&base, &names, &included);
+
+        assert!(keep.exists());
+        assert!(!drop_file.exists());
+        assert!(!base.join("drop_dir/nested").exists());
+        assert!(!base.join("drop_dir").exists());
+        assert!(base.exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>plural.dht_nodes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@nodes@</string>
+		<key>nodes</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d węzeł</string>
+			<key>few</key>
+			<string>%d węzły</string>
+			<key>many</key>
+			<string>%d węzłów</string>
+			<key>other</key>
+			<string>%d węzła</string>
+		</dict>
+	</dict>
+	<key>plural.files</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@files@</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d plik</string>
+			<key>few</key>
+			<string>%d pliki</string>
+			<key>many</key>
+			<string>%d plików</string>
+			<key>other</key>
+			<string>%d pliku</string>
+		</dict>
+	</dict>
+	<key>plural.peers</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@peers@</string>
+		<key>peers</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d peer</string>
+			<key>few</key>
+			<string>%d peery</string>
+			<key>many</key>
+			<string>%d peerów</string>
+			<key>other</key>
+			<string>%d peera</string>
+		</dict>
+	</dict>
+	<key>plural.trackers</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@trackers@</string>
+		<key>trackers</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d tracker</string>
+			<key>few</key>
+			<string>%d trackery</string>
+			<key>many</key>
+			<string>%d trackerów</string>
+			<key>other</key>
+			<string>%d trackera</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

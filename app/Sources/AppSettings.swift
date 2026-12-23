@@ -38,10 +38,10 @@ enum FirewallStatus: Equatable {
 
     var label: String {
         switch self {
-        case .disabled: return "файрвол выкл"
-        case .enabledAllowed: return "файрвол вкл (разрешено)"
-        case .enabledBlocked: return "файрвол блокирует"
-        case .unknown: return "файрвол неизвестен"
+        case .disabled: return L("profile.firewall.disabled")
+        case .enabledAllowed: return L("profile.firewall.allowed")
+        case .enabledBlocked: return L("profile.firewall.blocked")
+        case .unknown: return L("profile.firewall.unknown")
         }
     }
 
@@ -273,16 +273,16 @@ final class AppSettings: ObservableObject {
 
     var httpConnectionsSummary: String {
         if !useAutoProfile && httpConnections > 0 {
-            return "\(httpConnections)× (вручную)"
+            return String(format: L("profile.http.manual"), httpConnections)
         }
         let p = autoProfile
         if p.network.isConstrained || p.network.isExpensive {
-            return "1× (лимитная сеть)"
+            return L("profile.http.limited")
         }
         if p.network.kind == .wired && p.ramGB >= 8 {
-            return "4–8× (Ethernet)"
+            return L("profile.http.ethernet")
         }
-        return "2–6× (\(p.networkLabel))"
+        return String(format: L("profile.http.auto"), p.networkLabel)
     }
 
     var autoProfileSummary: String {
@@ -290,18 +290,18 @@ final class AppSettings: ObservableObject {
         let cap = limitsText(download: profile.downloadLimitKBps, upload: profile.uploadLimitKBps)
         let base = String(
             format: L("settings.profile.auto_hint"),
-            "\(profile.ramGB) GB",
+            "\(profile.ramGB) \(L("unit.gb"))",
             profile.networkLabel,
             cap
         )
-        let incoming = profile.incomingEnabled ? "входящие вкл + UPnP" : "входящие выкл"
+        let incoming = profile.incomingEnabled ? L("profile.incoming.on") : L("profile.incoming.off")
         return "\(base) · \(profile.firewall.label) · \(incoming)"
     }
 
     func limitsText(download: Int, upload: Int) -> String {
         if download <= 0 && upload <= 0 { return L("common.unlimited") }
-        let down = download > 0 ? "\(download) KB/s" : L("common.unlimited")
-        let up = upload > 0 ? "\(upload) KB/s" : L("common.unlimited")
+        let down = download > 0 ? "\(download) \(L("unit.kbps"))" : L("common.unlimited")
+        let up = upload > 0 ? "\(upload) \(L("unit.kbps"))" : L("common.unlimited")
         return String(format: L("diag.limits_value"), down, up)
     }
 

@@ -17,11 +17,11 @@ enum YouTubeExtractorError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidVideoID:
-            return "Не удалось распознать ID видео YouTube."
+            return L("error.youtube.invalid_id")
         case .unplayable(let reason):
             return reason
         case .noDirectStream:
-            return "YouTube не отдал прямой поток (возможно, ролик защищён или требует входа)."
+            return L("error.youtube.no_stream")
         }
     }
 }
@@ -89,7 +89,7 @@ enum YouTubeExtractor {
                 if status == 200 || status == 206 {
                     return resolved
                 }
-                lastError = NSError(domain: "SiftYT", code: status, userInfo: [NSLocalizedDescriptionKey: "HTTP \(status) (\(client.name))"])
+                lastError = NSError(domain: "SiftYT", code: status, userInfo: [NSLocalizedDescriptionKey: String(format: L("error.http.status_client"), Int(status), client.name)])
             } catch {
                 AppLog.error("yt", "client=\(client.name) video=\(videoID) failed: \(error.localizedDescription)")
                 lastError = error
@@ -157,7 +157,7 @@ enum YouTubeExtractor {
         if let playability = json["playabilityStatus"] as? [String: Any],
            let status = playability["status"] as? String,
            status != "OK" {
-            let reason = (playability["reason"] as? String) ?? "YouTube: \(status)"
+            let reason = (playability["reason"] as? String) ?? String(format: L("error.youtube.status"), status)
             throw YouTubeExtractorError.unplayable(reason)
         }
 

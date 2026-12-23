@@ -66,9 +66,9 @@ final class AppStore: ObservableObject {
         guard let engine else { return }
         let next = engine.snapshot()
         torrents = next
-        let finished = Set(next.filter(\.finished).map(\.infoHash))
+        let finished = Set(next.filter { $0.finished && $0.totalBytes > 0 }.map(\.infoHash))
         if hasInitialSnapshot {
-            for torrent in next where torrent.finished && !knownFinished.contains(torrent.infoHash) {
+            for torrent in next where torrent.finished && torrent.totalBytes > 0 && !knownFinished.contains(torrent.infoHash) {
                 NotificationService.shared.notifyFinished(torrent)
             }
         }
@@ -78,7 +78,7 @@ final class AppStore: ObservableObject {
         // Auto-pause newly added magnets once metadata arrives, then ask which files to download.
         if !pendingSelectionIDs.isEmpty && detailsTarget == nil {
             for torrent in next where pendingSelectionIDs.contains(torrent.id) {
-                if torrent.state != .initializing && torrent.totalBytes > 0 {
+                if torrent.state != .initializing {
                     pendingSelectionIDs.remove(torrent.id)
                     pause(torrent)
                     detailsTarget = DetailsTarget(torrent: torrent, startOnApply: true)
@@ -217,6 +217,10 @@ final class AppStore: ObservableObject {
         run { try $0.resume(id: torrent.id) }
     }
 
+    func recheck(_ torrent: TorrentSnapshot) {
+        run { _ = try $0.recheck(id: torrent.id) }
+    }
+
     func remove(_ torrent: TorrentSnapshot, deleteFiles: Bool) {
         run { try $0.delete(id: torrent.id, deleteFiles: deleteFiles) }
     }
@@ -296,19 +300,19 @@ final class AppStore: ObservableObject {
     func diagnosticsText() -> String {
         guard let d = diagnostics else { return "" }
         var lines: [String] = []
-        lines.append("Sift diagnostics")
-        lines.append("engine: \(d.engineVersion)")
-        lines.append("listen_port: \(d.listenPort.map(String.init) ?? "off")")
-        lines.append("dht: \(d.dhtEnabled ? "on (\(d.dhtNodes) nodes)" : "off")")
-        lines.append("trackers: \(d.trackersEnabled ? "on" : "off")")
-        lines.append("lsd: \(d.lsdEnabled ? "on" : "off")")
-        lines.append("download_limit_kbps: \(d.downloadLimitKbps.map(String.init) ?? "unlimited")")
-        lines.append("upload_limit_kbps: \(d.uploadLimitKbps.map(String.init) ?? "unlimited")")
-        lines.append("download_dir: \(d.downloadDir)")
-        lines.append("state_dir: \(d.stateDir)")
-        lines.append("uptime_seconds: \(d.uptimeSeconds)")
-        lines.append("auto_profile: \(settings.autoProfileSummary)")
-        lines.append("torrents: \(torrents.count)")
+        lines.append(L("diag.report.title"))
+        lines.append("\(L("diag.version")): \(d.engineVersion)")
+        lines.append("\(L("diag.port")): \(d.listenPort.map(String.init) ?? L("common.off"))")
+        let dht = d.dhtEnabled ? "\(L("common.on")) · \(LPlural("plural.dht_nodes", Int(d.dhtNodes)))" : L("common.off")
+        lines.append("\(L("diag.dht")): \(dht)")
+        lines.append("\(L("diag.trackers")): \(d.trackersEnabled ? L("common.on") : L("common.off"))")
+        lines.append("\(L("diag.lsd")): \(d.lsdEnabled ? L("common.on") : L("common.off"))")
+        lines.append("\(L("diag.limits")): \(settings.limitsText(download: Int(d.downloadLimitKbps ?? 0), upload: Int(d.uploadLimitKbps ?? 0)))")
+        lines.append("\(L("diag.downloads")): \(d.downloadDir)")
+        lines.append("\(L("diag.state")): \(d.stateDir)")
+        lines.append("\(L("diag.uptime")): \(formatUptime(d.uptimeSeconds))")
+        lines.append("\(L("diag.profile")): \(settings.autoProfileSummary)")
+        lines.append("\(L("diag.torrents")): \(torrents.count)")
         return lines.joined(separator: "\n")
     }
 

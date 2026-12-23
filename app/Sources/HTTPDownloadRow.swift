@@ -165,7 +165,7 @@ struct HTTPDownloadRow: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("Quick Look")
+                    .help(L("action.quick_look"))
                 }
 
                 Button {
@@ -233,7 +233,7 @@ struct HTTPDownloadRow: View {
                 Button(L("action.resume")) { http.resume(id: item.id) }
             }
         } else if fileExists {
-            Button("Quick Look") {
+            Button(L("action.quick_look")) {
                 QuickLookPreviewController.shared.preview(url: item.destinationURL)
             }
         }

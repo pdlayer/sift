@@ -59,7 +59,7 @@ struct SpotlightQuickAdd: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.tint)
 
-            TextField("magnet: или https://…", text: $text)
+            TextField(L("magnet.placeholder"), text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 16))
                 .focused($focused)

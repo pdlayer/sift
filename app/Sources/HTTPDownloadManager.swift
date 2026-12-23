@@ -408,13 +408,13 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
 
             let (data, response) = try await session.data(for: req)
             guard let http = response as? HTTPURLResponse else {
-                throw NSError(domain: "SiftYT", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid HTTP response"])
+                throw NSError(domain: "SiftYT", code: -1, userInfo: [NSLocalizedDescriptionKey: L("error.http.bad_response")])
             }
             guard http.statusCode == 206 || http.statusCode == 200 else {
                 AppLog.error("yt", "track HTTP \(http.statusCode) offset=\(offset) host=\(url.host ?? "?")")
                 let message = http.statusCode == 403
-                    ? "YouTube ограничил поток на \(formatBytes(offset)) (HTTP 403 — требуется PO-токен)."
-                    : "HTTP \(http.statusCode)"
+                    ? L("error.youtube.throttled", formatBytes(offset))
+                    : L("error.http.status", Int(http.statusCode))
                 throw NSError(domain: "SiftYT", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: message])
             }
 
@@ -467,7 +467,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         }
 
         guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
-            throw NSError(domain: "SiftYT", code: 10, userInfo: [NSLocalizedDescriptionKey: "Could not create MP4 exporter"])
+            throw NSError(domain: "SiftYT", code: 10, userInfo: [NSLocalizedDescriptionKey: L("error.http.mp4_exporter")])
         }
         exporter.outputURL = outputURL
         exporter.outputFileType = .mp4
@@ -490,7 +490,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                 var mediaText = playlistText
                 if playlistText.contains("#EXT-X-STREAM-INF:") {
                     guard let bestVariant = HLSPlaylistParser.parseMasterBestVariant(text: playlistText, baseURL: url) else {
-                        throw NSError(domain: "SiftHLS", code: 1, userInfo: [NSLocalizedDescriptionKey: "No playable variant found in HLS playlist"])
+                        throw NSError(domain: "SiftHLS", code: 1, userInfo: [NSLocalizedDescriptionKey: L("error.hls.no_variant")])
                     }
                     let (varData, _) = try await self.session.data(from: bestVariant)
                     guard !Task.isCancelled,
@@ -501,7 +501,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
 
                 let media = HLSPlaylistParser.parseMediaPlaylist(text: mediaText, baseURL: mediaURL)
                 guard !media.segmentURLs.isEmpty else {
-                    throw NSError(domain: "SiftHLS", code: 2, userInfo: [NSLocalizedDescriptionKey: "HLS playlist has no media segments"])
+                    throw NSError(domain: "SiftHLS", code: 2, userInfo: [NSLocalizedDescriptionKey: L("error.hls.no_segments")])
                 }
 
                 guard let idx = self.items.firstIndex(where: { $0.id == id }) else { return }

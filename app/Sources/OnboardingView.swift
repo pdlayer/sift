@@ -145,10 +145,10 @@ struct OnboardingView: View {
     private var speedStep: some View {
         Section {
             LabeledContent(L("settings.speed.download")) {
-                NumberUnitField(value: $settings.downloadLimitKBps, unit: "KB/s")
+                NumberUnitField(value: $settings.downloadLimitKBps, unit: L("unit.kbps"))
             }
             LabeledContent(L("settings.speed.upload")) {
-                NumberUnitField(value: $settings.uploadLimitKBps, unit: "KB/s")
+                NumberUnitField(value: $settings.uploadLimitKBps, unit: L("unit.kbps"))
             }
         } header: {
             Text(L("settings.speed.title"))

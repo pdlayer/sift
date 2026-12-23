@@ -200,6 +200,8 @@ struct TorrentRow: View {
             Button(L("action.pause")) { store.pause(torrent) }
         }
         Button(L("action.details")) { onDetails() }
+        Button(L("action.recheck")) { store.recheck(torrent) }
+            .disabled(torrent.state == .initializing)
         Button(L("action.show_in_finder")) { store.openFolder(torrent) }
         Button(L("action.copy_magnet")) { store.copyMagnet(torrent) }
         if !spaceStore.spaces.isEmpty {

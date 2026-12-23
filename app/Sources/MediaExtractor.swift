@@ -121,9 +121,9 @@ enum MediaExtractorError: LocalizedError {
         switch self {
         case .unsupportedPlatform(let p):
             let name = p.badgeTitle ?? p.rawValue
-            return "Площадка \(name) пока не поддерживается встроенным экстрактором."
+            return L("error.media.unsupported", name)
         case .invalidURL:
-            return "Не удалось распознать ссылку на видео."
+            return L("error.media.invalid_url")
         case .noStream(let reason):
             return reason
         }
@@ -177,7 +177,7 @@ enum MediaExtractor {
         req.setValue("https://vimeo.com/", forHTTPHeaderField: "Referer")
         let (data, _) = try await session.data(for: req)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw MediaExtractorError.noStream("Vimeo вернул неожиданный ответ.")
+            throw MediaExtractorError.noStream(L("error.vimeo.bad_response"))
         }
         let title = ((json["video"] as? [String: Any])?["title"] as? String) ?? "vimeo-\(videoID)"
         let files = (json["request"] as? [String: Any])?["files"] as? [String: Any] ?? [:]
@@ -196,7 +196,7 @@ enum MediaExtractor {
                 return .hls(title: title, playlistURL: m3u8)
             }
         }
-        throw MediaExtractorError.noStream("Vimeo не отдал доступный поток (возможно, приватное видео).")
+        throw MediaExtractorError.noStream(L("error.vimeo.no_stream"))
     }
 
     // MARK: - Rutube (`https://rutube.ru/api/play/options/<id>/`)
@@ -210,7 +210,7 @@ enum MediaExtractor {
         req.setValue(browserUA, forHTTPHeaderField: "User-Agent")
         let (data, _) = try await session.data(for: req)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw MediaExtractorError.noStream("Rutube вернул неожиданный ответ.")
+            throw MediaExtractorError.noStream(L("error.rutube.bad_response"))
         }
         let title = (json["title"] as? String) ?? "rutube-\(videoID)"
         if let balancer = json["video_balancer"] as? [String: Any],
@@ -218,7 +218,7 @@ enum MediaExtractor {
            let m3u8URL = URL(string: m3u8Str) {
             return .hls(title: title, playlistURL: m3u8URL)
         }
-        throw MediaExtractorError.noStream("Rutube не отдал HLS-поток.")
+        throw MediaExtractorError.noStream(L("error.rutube.no_hls"))
     }
 
     // MARK: - Dailymotion (`https://www.dailymotion.com/player/metadata/video/<id>`)
@@ -232,7 +232,7 @@ enum MediaExtractor {
         req.setValue(browserUA, forHTTPHeaderField: "User-Agent")
         let (data, _) = try await session.data(for: req)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw MediaExtractorError.noStream("Dailymotion вернул неожиданный ответ.")
+            throw MediaExtractorError.noStream(L("error.dailymotion.bad_response"))
         }
         let title = (json["title"] as? String) ?? "dailymotion-\(videoID)"
         if let qualities = json["qualities"] as? [String: Any],
@@ -241,7 +241,7 @@ enum MediaExtractor {
            let m3u8URL = URL(string: urlStr) {
             return .hls(title: title, playlistURL: m3u8URL)
         }
-        throw MediaExtractorError.noStream("Dailymotion не отдал HLS-поток.")
+        throw MediaExtractorError.noStream(L("error.dailymotion.no_hls"))
     }
 
     // MARK: - Streamable (`https://api.streamable.com/videos/<id>`)
@@ -256,13 +256,13 @@ enum MediaExtractor {
         let (data, _) = try await session.data(for: req)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let files = json["files"] as? [String: [String: Any]] else {
-            throw MediaExtractorError.noStream("Streamable вернул неожиданный ответ.")
+            throw MediaExtractorError.noStream(L("error.streamable.bad_response"))
         }
         let rawTitle = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = (rawTitle?.isEmpty == false) ? rawTitle! : "streamable-\(shortcode)"
         let mp4Dict = files["mp4"] ?? files["original"]
         guard var urlStr = mp4Dict?["url"] as? String else {
-            throw MediaExtractorError.noStream("Streamable не отдал MP4-ссылку.")
+            throw MediaExtractorError.noStream(L("error.streamable.no_mp4"))
         }
         // Fix Streamable's occasional malformed "https:https://..." or "//cdn..." URLs.
         if urlStr.hasPrefix("https:https://") {
@@ -271,7 +271,7 @@ enum MediaExtractor {
             urlStr = "https:" + urlStr
         }
         guard let directURL = URL(string: urlStr) else {
-            throw MediaExtractorError.noStream("Некорректный URL от Streamable.")
+            throw MediaExtractorError.noStream(L("error.streamable.bad_url"))
         }
         let size = (mp4Dict?["size"] as? NSNumber)?.uint64Value
         return .direct(title: title, url: directURL, ext: "mp4", length: size, userAgent: browserUA)
@@ -290,12 +290,12 @@ enum MediaExtractor {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let html5 = (json["file_versions"] as? [String: Any])?["html5"] as? [String: Any],
               let video = html5["video"] as? [String: [String: Any]] else {
-            throw MediaExtractorError.noStream("Coub не отдал видеопоток.")
+            throw MediaExtractorError.noStream(L("error.coub.no_stream"))
         }
         let title = (json["title"] as? String) ?? "coub-\(coubID)"
         let vStr = (video["higher"]?["url"] as? String) ?? (video["high"]?["url"] as? String) ?? (video["med"]?["url"] as? String)
         guard let vStr, let vURL = URL(string: vStr) else {
-            throw MediaExtractorError.noStream("Coub: ссылка на видео отсутствует.")
+            throw MediaExtractorError.noStream(L("error.coub.no_video"))
         }
         let audio = html5["audio"] as? [String: [String: Any]]
         if let aStr = (audio?["high"]?["url"] as? String) ?? (audio?["med"]?["url"] as? String),
@@ -315,18 +315,18 @@ enum MediaExtractor {
         req.setValue("Sift/0.1 (macOS BitTorrent & download manager)", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
-            throw MediaExtractorError.noStream("Reddit вернул HTTP \(http.statusCode).")
+            throw MediaExtractorError.noStream(L("error.reddit.http", Int(http.statusCode)))
         }
         guard let arr = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let listing = arr.first?["data"] as? [String: Any],
               let children = listing["children"] as? [[String: Any]],
               let post = children.first?["data"] as? [String: Any] else {
-            throw MediaExtractorError.noStream("Reddit: не удалось прочитать пост.")
+            throw MediaExtractorError.noStream(L("error.reddit.read_post"))
         }
         let title = (post["title"] as? String) ?? "reddit-video"
         let media = (post["secure_media"] as? [String: Any]) ?? (post["media"] as? [String: Any])
         guard let rv = media?["reddit_video"] as? [String: Any] else {
-            throw MediaExtractorError.noStream("В этом посте Reddit нет видео.")
+            throw MediaExtractorError.noStream(L("error.reddit.no_video"))
         }
         if let hlsStr = rv["hls_url"] as? String, let hlsURL = URL(string: hlsStr) {
             return .hls(title: title, playlistURL: hlsURL)
@@ -334,7 +334,7 @@ enum MediaExtractor {
         if let fbStr = rv["fallback_url"] as? String, let fbURL = URL(string: fbStr) {
             return .direct(title: title, url: fbURL, ext: "mp4", length: nil, userAgent: browserUA)
         }
-        throw MediaExtractorError.noStream("Reddit не отдал поток.")
+        throw MediaExtractorError.noStream(L("error.reddit.no_stream"))
     }
 
     // MARK: - X / Twitter (`cdn.syndication.twimg.com/tweet-result`)
@@ -349,20 +349,20 @@ enum MediaExtractor {
         req.setValue(browserUA, forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
-            throw MediaExtractorError.noStream("X/Twitter вернул HTTP \(http.statusCode).")
+            throw MediaExtractorError.noStream(L("error.twitter.http", Int(http.statusCode)))
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw MediaExtractorError.noStream("X/Twitter вернул неожиданный ответ.")
+            throw MediaExtractorError.noStream(L("error.twitter.bad_response"))
         }
         let mediaDetails = (json["mediaDetails"] as? [[String: Any]]) ?? []
         let video = mediaDetails.first { ($0["type"] as? String) == "video" || ($0["type"] as? String) == "animated_gif" }
         guard let variants = (video?["video_info"] as? [String: Any])?["variants"] as? [[String: Any]] else {
-            throw MediaExtractorError.noStream("В этом посте X/Twitter нет видео.")
+            throw MediaExtractorError.noStream(L("error.twitter.no_video"))
         }
         let mp4s = variants.filter { ($0["content_type"] as? String) == "video/mp4" }
         let best = mp4s.max { ($0["bitrate"] as? Int ?? 0) < ($1["bitrate"] as? Int ?? 0) }
         guard let urlStr = best?["url"] as? String, let directURL = URL(string: urlStr) else {
-            throw MediaExtractorError.noStream("X/Twitter не отдал MP4-ссылку.")
+            throw MediaExtractorError.noStream(L("error.twitter.no_mp4"))
         }
         let rawText = (json["text"] as? String)?.split(separator: "\n").first.map(String.init) ?? "x-\(tweetID)"
         let title = String(rawText.prefix(64))
