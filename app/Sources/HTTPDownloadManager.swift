@@ -577,7 +577,7 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
                             }
                             let data = try await Self.fetchCheckedData(session: self.session, url: segURL)
                             try Task.checkCancellation()
-                            try data.write(to: outPart)
+                            try data.write(to: outPart, options: .atomic)
                             return (i, UInt64(data.count))
                         }
                     }
@@ -1005,10 +1005,10 @@ final class HTTPDownloadManager: NSObject, ObservableObject {
         let fm = FileManager.default
         let reserved = Set(items.compactMap { item -> String? in
             guard item.id != excludingID else { return nil }
-            return URL(fileURLWithPath: item.destinationPath).standardizedFileURL.path
+            return URL(fileURLWithPath: item.destinationPath).standardizedFileURL.path.lowercased()
         })
         func isTaken(_ url: URL) -> Bool {
-            fm.fileExists(atPath: url.path) || reserved.contains(url.standardizedFileURL.path)
+            fm.fileExists(atPath: url.path) || reserved.contains(url.standardizedFileURL.path.lowercased())
         }
         let baseURL = dir.appendingPathComponent(fileName)
         guard isTaken(baseURL) else { return baseURL }
